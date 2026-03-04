@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <title>Tank Battle - Stage Maker Ultra v5.0</title>
+    <style>
+        :root { --neon-blue: #00d2ff; --neon-orange: #ff9800; --bg-dark: #121212; --neon-purple: #9c27b0; }
+        body { background: var(--bg-dark); color: white; font-family: 'Segoe UI', sans-serif; display: flex; flex-direction: column; align-items: center; padding-bottom: 50px; user-select: none; }
+        #canvas-container { position: relative; border: 2px solid var(--neon-blue); background: #000; box-shadow: 0 0 20px rgba(0, 210, 255, 0.3); }
+        canvas { display: block; }
+        .setup-panel { background: #222; padding: 15px; border-radius: 8px; margin: 15px 0; width: 850px; display: flex; gap: 15px; align-items: center; }
+        .controls { background: #333; padding: 15px; border-radius: 8px; width: 850px; display: flex; gap: 15px; flex-wrap: wrap; align-items: flex-end; }
+        .control-group { display: flex; flex-direction: column; gap: 5px; flex: 1; }
+        input[type="text"] { background: #111; border: 1px solid #555; color: white; padding: 8px; border-radius: 4px; }
+        .output-area { width: 850px; margin-top: 20px; display: flex; flex-direction: column; gap: 15px; }
+        .box-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 5px; }
+        textarea { width: 100%; height: 100px; background: #050505; color: #00ff00; border: 1px solid #444; font-family: monospace; padding: 10px; font-size: 11px; box-sizing: border-box; }
+        button { padding: 8px 15px; cursor: pointer; background: var(--neon-blue); border: none; font-weight: bold; border-radius: 4px; transition: 0.2s; }
+        button:hover { filter: brightness(1.2); }
+        button.delete { background: #ff4444; color: white; }
+        button.copy { background: #00e676; color: #000; padding: 4px 10px; font-size: 0.8rem; }
+        button.import { background: #ff9800; color: #000; }
+        button.random { background: var(--neon-purple); color: white; }
+        .mode-btn { background: #444; color: #fff; border: 2px solid transparent; }
+        .active-mode { border-color: var(--neon-blue); background: #004466; }
+        .label-val { color: var(--neon-blue); font-weight: bold; margin-left: 5px; }
+    </style>
+</head>
+<body>
+
+    <h1>Stage Maker <span style="font-size: 0.5em; opacity: 0.7;">v5.0 Random Generator</span></h1>
+
+    <div class="setup-panel">
+        <div class="control-group">
+            <label>ID:</label>
+            <input type="text" id="stageId" value="new_stage" oninput="exportCode()">
+        </div>
+        <div class="control-group">
+            <label>表示名:</label>
+            <input type="text" id="stageName" value="新しいステージ" oninput="exportCode()">
+        </div>
+        <div style="display: flex; gap: 5px;">
+            <button id="mode-place" class="mode-btn active-mode" onclick="setMode('place')">配置</button>
+            <button id="mode-select" class="mode-btn" onclick="setMode('select')">移動</button>
+        </div>
+        <label style="display:flex; align-items:center; gap:5px; background:#442200; padding:8px; border-radius:5px; border:1px solid var(--neon-orange); font-size:0.8rem;">
+            <input type="checkbox" id="symmetryMode" checked>点対称
+        </label>
+    </div>
+
+    <div id="canvas-container">
+        <canvas id="stageCanvas" width="500" height="500"></canvas>
+    </div>
+
+    <div class="controls">
+        <div class="control-group">
+            <label>幅(X軸):<span class="label-val" id="valW">4</span></label>
+            <input type="range" id="wallW" min="1" max="40" value="4" oninput="updateLabel('W')">
+        </div>
+        <div class="control-group">
+            <label>奥(Z軸):<span class="label-val" id="valD">4</span></label>
+            <input type="range" id="wallD" min="1" max="40" value="4" oninput="updateLabel('D')">
+        </div>
+        <div class="control-group">
+            <label>種類:</label>
+            <select id="wallType" style="padding:8px; background:#111; color:white; border:1px solid #555;">
+                <option value="addWall">通常壁</option>
+                <option value="addLowWall">低い壁</option>
+            </select>
+        </div>
+        <button class="delete" onclick="undo()">戻す</button>
+        <button class="delete" onclick="clearAll()">全消去</button>
+        <button class="random" onclick="generateRandomStage()">🎲 ランダム生成</button>
+        <button class="import" onclick="importCode()">コード読込</button>
+    </div>
+
+    <div class="output-area">
+        <div class="box-header">
+            <label>【1】stage_data.js 用コード</label>
+            <button class="copy" onclick="copyText('outputJS')">コピー</button>
+        </div>
+        <textarea id="outputJS" spellcheck="false"></textarea>
+
+        <div class="box-header">
+            <label>【2】HTML用コード</label>
+            <button class="copy" onclick="copyText('outputHTML')">コピー</button>
+        </div>
+        <textarea id="outputHTML" readonly style="height: 40px; color: var(--neon-orange);"></textarea>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('stageCanvas');
+        const ctx = canvas.getContext('2d');
+        const SCALE = 10, OFFSET = 250;
+        let walls = [];
+        let mode = 'place', selectedWall = null, isDragging = false, mousePos = { x: 0, z: 0 };
+
+        function setMode(m) {
+            mode = m; selectedWall = null;
+            document.querySelectorAll('.mode-btn').forEach(b => b.classList.remove('active-mode'));
+            document.getElementById('mode-' + m).classList.add('active-mode');
+            draw();
+        }
+
+        function draw() {
+            ctx.fillStyle = "black"; ctx.fillRect(0, 0, canvas.width, canvas.height);
+            ctx.strokeStyle = "#222"; ctx.lineWidth = 1;
+            for(let i=0; i<=500; i+=SCALE) {
+                ctx.beginPath(); ctx.moveTo(i,0); ctx.lineTo(i,500); ctx.stroke();
+                ctx.beginPath(); ctx.moveTo(0,i); ctx.lineTo(500,i); ctx.stroke();
+            }
+            ctx.strokeStyle = "#444"; ctx.setLineDash([5, 5]);
+            ctx.beginPath(); ctx.moveTo(250,0); ctx.lineTo(250,500); ctx.stroke();
+            ctx.beginPath(); ctx.moveTo(0,250); ctx.lineTo(500,250); ctx.stroke();
+            ctx.setLineDash([]);
+
+            walls.forEach(w => {
+                ctx.fillStyle = w.type === "addWall" ? "#00d2ff" : "#ffd700";
+                ctx.globalAlpha = (w === selectedWall) ? 0.9 : 0.5;
+                ctx.fillRect(OFFSET + (w.x - w.w/2) * SCALE, OFFSET + (w.z - w.d/2) * SCALE, w.w * SCALE, w.d * SCALE);
+                ctx.globalAlpha = 1.0; ctx.strokeStyle = (w === selectedWall) ? "#fff" : "rgba(255,255,255,0.3)";
+                ctx.lineWidth = (w === selectedWall) ? 3 : 1;
+                ctx.strokeRect(OFFSET + (w.x - w.w/2) * SCALE, OFFSET + (w.z - w.d/2) * SCALE, w.w * SCALE, w.d * SCALE);
+            });
+
+            if (mode === 'place' && !isDragging) {
+                const w = parseInt(document.getElementById('wallW').value), d = parseInt(document.getElementById('wallD').value);
+                ctx.strokeStyle = "rgba(0, 255, 255, 0.5)"; ctx.setLineDash([]);
+                ctx.strokeRect(OFFSET + (mousePos.x - w/2) * SCALE, OFFSET + (mousePos.z - d/2) * SCALE, w * SCALE, d * SCALE);
+            }
+        }
+
+        function generateRandomStage() {
+            //if (walls.length > 0 && !confirm("現在のステージを消去してランダム生成しますか？")) return;
+            
+            walls = [];
+            const isSym = document.getElementById('symmetryMode').checked;
+            const wallCount = 8 + Math.floor(Math.random() * 8); // 8〜16個のベースを生成
+            
+            for (let i = 0; i < wallCount; i++) {
+                const w = Math.floor(Math.random() * 12) + 2;
+                const d = Math.floor(Math.random() * 12) + 2;
+                // 中心から離れた位置にランダム配置 (±20の範囲)
+                const rx = Math.floor((Math.random() - 0.5) * 40);
+                const rz = Math.floor((Math.random() - 0.5) * 40);
+                const type = Math.random() > 0.8 ? "addLowWall" : "addWall";
+
+                const wall = { x: rx, z: rz, w, d, type };
+
+                if (isSym) {
+                    if (rx === 0 && rz === 0) {
+                        walls.push(wall);
+                    } else {
+                        const pair = { x: -rx, z: -rz, w, d, type };
+                        wall.pair = pair; pair.pair = wall;
+                        walls.push(wall, pair);
+                    }
+                } else {
+                    walls.push(wall);
+                }
+            }
+            draw(); exportCode();
+        }
+
+        canvas.addEventListener('mousemove', (e) => {
+            const rect = canvas.getBoundingClientRect();
+            mousePos.x = Math.round((e.clientX - rect.left - OFFSET) / SCALE);
+            mousePos.z = Math.round((e.clientY - rect.top - OFFSET) / SCALE);
+            if (isDragging && selectedWall && mode === 'select') {
+                selectedWall.x = mousePos.x; selectedWall.z = mousePos.z;
+                if (selectedWall.pair) { selectedWall.pair.x = -mousePos.x; selectedWall.pair.z = -mousePos.z; }
+                exportCode();
+            }
+            draw();
+        });
+
+        canvas.addEventListener('mousedown', (e) => {
+            if (mode === 'place') {
+                const w = parseInt(document.getElementById('wallW').value), d = parseInt(document.getElementById('wallD').value);
+                const type = document.getElementById('wallType').value, isSym = document.getElementById('symmetryMode').checked;
+                const wall = { x: mousePos.x, z: mousePos.z, w, d, type };
+                if (isSym && !(mousePos.x === 0 && mousePos.z === 0)) {
+                    const pair = { x: -mousePos.x, z: -mousePos.z, w, d, type };
+                    wall.pair = pair; pair.pair = wall; walls.push(wall, pair);
+                } else { walls.push(wall); }
+            } else {
+                selectedWall = [...walls].reverse().find(w => 
+                    mousePos.x >= w.x - w.w/2 && mousePos.x <= w.x + w.w/2 &&
+                    mousePos.z >= w.z - w.d/2 && mousePos.z <= w.z + w.d/2
+                );
+                if (selectedWall) isDragging = true;
+            }
+            draw(); exportCode();
+        });
+
+        window.addEventListener('mouseup', () => isDragging = false);
+
+        window.addEventListener('keydown', (e) => {
+            if ((e.key === 'Backspace' || e.key === 'Delete') && selectedWall) {
+                walls = walls.filter(w => w !== selectedWall && w !== (selectedWall.pair || null));
+                selectedWall = null; draw(); exportCode();
+            }
+        });
+
+        function importCode() {
+            const input = document.getElementById('outputJS').value;
+            try {
+                const idMatch = input.match(/"([^"]+)":/);
+                const nameMatch = input.match(/name:\s*"([^"]+)"/);
+                if (idMatch) document.getElementById('stageId').value = idMatch[1];
+                if (nameMatch) document.getElementById('stageName').value = nameMatch[1];
+
+                const wallRegex = /(addWall|addLowWall)\(([-\d\s]+),([-\d\s]+),([-\d\s]+),([-\d\s]+)\)/g;
+                let match;
+                const newWalls = [];
+                while ((match = wallRegex.exec(input)) !== null) {
+                    newWalls.push({
+                        type: match[1], x: parseInt(match[2]), z: parseInt(match[3]), w: parseInt(match[4]), d: parseInt(match[5])
+                    });
+                }
+                if (newWalls.length > 0) {
+                    walls = newWalls;
+                    alert(newWalls.length + " 個の壁を読み込みました");
+                    draw(); exportCode();
+                } else { alert("有効な壁データが見つかりませんでした。"); }
+            } catch (e) { alert("コードの解析に失敗しました。"); }
+        }
+
+        function copyText(id) {
+            const el = document.getElementById(id); el.select();
+            document.execCommand('copy'); alert("コピーしました！");
+        }
+
+        function exportCode() {
+            const sid = document.getElementById('stageId').value || "new_stage", sname = document.getElementById('stageName').value || "新しいステージ";
+            let js = `    "${sid}": {\n        name: "${sname}",\n        build: (addWall, addLowWall) => {\n`;
+            walls.forEach(w => { js += `            ${w.type}(${w.x}, ${w.z}, ${w.w}, ${w.d});\n`; });
+            js += `        }\n    },`;
+            document.getElementById('outputJS').value = js;
+            document.getElementById('outputHTML').value = `<option value="${sid}">${sname}</option>`;
+        }
+
+        function updateLabel(id) { document.getElementById('val'+id).innerText = document.getElementById('wall'+id).value; draw(); }
+        function undo() { walls.pop(); draw(); exportCode(); }
+        function clearAll() { if(confirm("全消去？")) { walls = []; draw(); exportCode(); } }
+
+        draw(); exportCode();
+    </script>
+</body>
+</html>

@@ -1,0 +1,2723 @@
+<!DOCTYPE html>
+<html lang="ja" translate="no">
+<head>
+    <meta charset="UTF-8">
+    <meta name="google" content="notranslate">
+    <title>3D Tank Battle - Fixed Dual Screen</title>
+    <style>
+        :root {
+            --neon-blue: #00d2ff; --neon-green: #00e676; --neon-red: #ff2200; --neon-orange: #ff9800; --neon-purple: #e040fb;
+            --bg-dark: #0a0a0a; --panel-bg: #1a1a1a;
+        }
+        body { margin: 0; overflow: hidden; background: var(--bg-dark); font-family: 'Segoe UI', sans-serif; color: white; }
+        .glass-panel { background: var(--panel-bg); border: 2px solid #333; border-radius: 15px; box-shadow: 0 0 20px rgba(0,0,0,0.8); }
+        #custom-screen, #result-screen, #pause-screen { position: absolute; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.9); display: flex; z-index: 100; padding: 20px; box-sizing: border-box; }
+        #result-screen, #pause-screen { display: none; flex-direction: column; align-items: center; justify-content: center; z-index: 200; }
+        /* ロビー画面のレイアウト調整 */
+/* オンラインロビー全体のレイアウト調整 */
+/* ロビー画面自体の高さを制限して、はみ出さないようにする */
+#online-lobby-screen {
+    display: none;
+    align-items: center;
+    justify-content: center;
+    height: 100vh;
+    padding: 10px;
+    box-sizing: border-box;
+    overflow: hidden; /* スクロールを出さない */
+}
+
+/* パネルの共通スタイル */
+.lobby-panel {
+    background: rgba(255, 255, 255, 0.05);
+    border: 1px solid rgba(255, 255, 255, 0.2);
+    border-radius: 12px;
+    padding: 20px;
+    backdrop-filter: blur(8px);
+}
+
+/* スマホ等で画面が極端に狭い時だけ縦並びにする（任意） */
+@media (max-height: 500px) or (max-width: 600px) {
+    #online-lobby-inner { transform: scale(0.8); } /* 全体を縮小して収める */
+}
+/* 入力欄を他のUIに合わせる */
+#join-id-input {
+    background: rgba(0, 0, 0, 0.5);
+    border: 1px solid var(--neon-blue);
+    color: white;
+    padding: 12px;
+    border-radius: 5px;
+    font-size: 1.2em;
+    text-align: center;
+    letter-spacing: 5px;
+    outline: none;
+    transition: 0.3s;
+}
+
+#join-id-input:focus {
+    box-shadow: 0 0 15px var(--neon-blue);
+}
+
+/* ID表示エリアのデザイン */
+#my-id-display {
+    background: rgba(0, 210, 255, 0.1);
+    padding: 10px;
+    border-radius: 8px;
+    border: 1px dashed var(--neon-blue);
+    margin-top: 10px;
+    font-family: monospace;
+}
+
+#generated-id-display {
+    color: var(--neon-green);
+    font-weight: bold;
+    font-size: 1.3em;
+}
+
+/* セレクトボックスの調整 */
+.lobby-panel select {
+    background: #222;
+    color: white;
+    border: 1px solid #444;
+    padding: 5px;
+    border-radius: 4px;
+    width: 100%;
+}
+
+@keyframes neon-pulse {
+    from { box-shadow: 0 0 10px var(--neon-blue); border-color: var(--neon-blue); }
+    to { box-shadow: 0 0 25px var(--neon-blue), 0 0 5px white; border-color: white; }
+}
+#lobby-notification .btn:hover {
+    background: var(--neon-blue) !important;
+    color: black !important;
+}
+
+/* スケーリングの基準点（中心から拡大縮小するようにする） */
+#online-lobby-inner {
+    transform-origin: center center;
+    text-align: center;
+}
+#tank-display-container { 
+    flex: 1.2; position: relative; margin-right: 20px; display: flex; flex-direction: column; 
+    align-items: center; justify-content: center; overflow: hidden;
+    /* --- ここから追加 --- */
+    background: linear-gradient(135deg, #001a33 0%, #004d40 100%); /* 初期は1P用の色 */
+    border-radius: 15px;
+    border: 1px solid #333;
+    transition: background 0.6s ease; /* 背景色の切り替えをなめらかに */
+    /* --- ここまで追加 --- */
+}        #display-player-name { position: absolute; top: 40px; font-size: 3em; font-style: italic; color: rgba(255,255,255,0.1); pointer-events: none; }
+        #tank-canvas-wrapper { width: 100%; height: 100%; }
+        #menu-controls { flex: 1; overflow-y: auto; padding: 20px 30px; border-left: 1px solid #333; }
+        h1 { font-size: 2.2em; font-style: italic; color: var(--neon-blue); margin-top: 0; text-align: right; text-shadow: 0 0 10px var(--neon-blue); }
+        .menu-section { margin-bottom: 20px; padding: 15px; border: 1px solid var(--neon-blue); border-radius: 8px; background: rgba(0, 210, 255, 0.05); }
+        select { width: 100%; padding: 10px; background: #222; color: white; border: 1px solid #444; border-radius: 5px; }
+.player-tabs {
+    display: flex;
+    gap: 10px;
+    margin-bottom: 10px;
+}
+.tab-btn {
+    flex: 1;
+    padding: 12px;
+    background: #222;
+    border: 1px solid #444;
+    color: #888;
+    border-radius: 8px;
+    cursor: pointer;
+    font-weight: bold;
+    transition: 0.3s;
+}
+.tab-btn.active-p1 {
+    background: rgba(0, 210, 255, 0.2);
+    border-color: var(--neon-blue);
+    color: var(--neon-blue);
+    box-shadow: 0 0 10px rgba(0, 210, 255, 0.3);
+}
+.tab-btn.active-p2 {
+    background: rgba(255, 34, 0, 0.438);
+    border-color: var(--neon-red);
+    color: var(--neon-red);
+    box-shadow: 0 0 10px rgba(255, 34, 0, 0.3);
+}
+        .skill-slots { display: flex; gap: 10px; margin-top: 10px; }
+        .skill-slot { flex: 1; height: 100px; border: 2px dashed #444; border-radius: 8px; display: flex; flex-direction: column; align-items: center; justify-content: center; cursor: pointer; transition: 0.3s; position: relative; text-align: center; }
+        .skill-slot.has-skill { border: 2px solid var(--neon-green); background: rgba(0,230,118,0.1); }
+        .btn { padding: 12px 30px; font-size: 1.2em; font-weight: bold; border: none; border-radius: 10px; cursor: pointer; margin: 10px; min-width: 200px; transition: 0.2s; }
+        .btn-blue { background: var(--neon-blue); color: black; }
+        .btn-green { background: var(--neon-green); color: black; }
+        .btn-red { background: var(--neon-red); color: white; }
+        .btn-gray { background: #444; color: white; }
+        #pause-trigger { position: absolute; top: 15px; left: 15px; width: 50px; height: 50px; background: rgba(255,255,255,0.1); border: 1px solid white; border-radius: 5px; color: white; cursor: pointer; display: none; z-index: 50; }
+        
+        #ready-go-overlay {
+            position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+            font-size: 8em; font-weight: 900; font-style: italic;
+            color: var(--neon-orange); text-shadow: 0 0 30px var(--neon-orange);
+            z-index: 300; pointer-events: none; display: none;
+        }
+
+        #skill-popup { display: none; position: absolute; top:0; left:0; width:100%; height:100%; background: rgba(0,0,0,0.85); z-index: 500; justify-content: center; align-items: center; }
+        .popup-content { width: 85%; max-width: 800px; padding: 30px; border: 2px solid var(--neon-blue); }
+        .card-container { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 15px; }
+        .skill-card { background: #222; border: 2px solid #444; border-radius: 10px; padding: 15px; cursor: pointer; text-align: center; }
+        .skill-card.selected { border-color: var(--neon-green); background: rgba(0,230,118,0.1); }
+        #game-ui { position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; display: none; z-index: 10; }
+        .score-board { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); background: rgba(10,10,10,0.8); padding: 5px 30px; border-radius: 0 0 15px 15px; border: 2px solid var(--neon-blue); font-size: 2em; display: flex; gap: 15px; z-index: 20; }
+        .ui-container { position: absolute; top: 20px; width: 120px; }
+        #ui-p1 { left: 80px; } #ui-p2 { right: 20px; }
+        .ammo-display { background: rgba(0,0,0,0.7); padding: 8px 15px; border-radius: 5px 5px 0 0; font-size: 1.1em; border-bottom: 1px solid #333; }
+        .cool-gauge { height: 8px; background: rgba(255,255,255,0.1); border-radius: 0 0 5px 5px; overflow: hidden; width: 100%; }
+        .gauge-bar { height: 100%; width: 100%; background: var(--neon-green); }
+        /* タイトル画面のスタイル */
+#title-screen {
+    position: fixed;
+    top: 0; left: 0;
+    width: 100vw; height: 100vh;
+    background: radial-gradient(circle, #1a1a1a 0%, #000 100%);
+    display: flex;
+    align-items: center; /* 上下中央 */
+    justify-content: center; /* 左右中央 */
+    z-index: 2000;
+    overflow: hidden; /* はみ出し防止 */
+}
+
+#title-inner-container {
+    /* 基準サイズ */
+    width: 1280px; 
+    height: 720px;
+    
+    /* アスペクト比を16:9に固定 */
+    aspect-ratio: 16 / 9;
+    
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    transform-origin: center center;
+    
+    /* 背景に薄くグリッドや装飾を入れると横画面感が強調されます */
+    background: radial-gradient(circle at center, rgba(0, 210, 255, 0.05) 0%, transparent 70%);
+}
+
+/* スマホが縦向きの時に「画面を横にしてね」というメッセージを出す（任意） */
+@media screen and (orientation: portrait) {
+    #title-screen::before {
+        content: "PLEASE ROTATE YOUR DEVICE";
+        position: absolute;
+        top: 20px;
+        color: var(--neon-orange, #ff9900);
+        font-weight: bold;
+        letter-spacing: 2px;
+        z-index: 2001;
+        animation: blink 1s infinite;
+    }
+}
+
+@keyframes blink {
+    50% { opacity: 0; }
+}
+
+/* ロゴとボタンのスタイルはそのまま（またはサイズを微調整） */
+#title-logo {
+    font-size: 8rem; /* 大きく！ */
+    letter-spacing: 0.2em; /* 文字間隔を広げて横長感を出す */
+    background: linear-gradient(to bottom, #fff 40%, var(--neon-blue) 100%);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    filter: drop-shadow(0 0 15px var(--neon-blue));
+    margin-bottom: 80px;
+}
+
+#start-button {
+    padding: 30px 80px;
+    font-size: 2rem;
+    background: transparent;
+    color: var(--neon-green);
+    border: 4px solid var(--neon-green);
+    border-radius: 60px;
+    cursor: pointer;
+    transition: 0.3s;
+    box-shadow: 0 0 20px var(--neon-green);
+}
+
+#start-button:hover {
+    background: var(--neon-green);
+    color: #000;
+}
+
+/* 縦向きの時だけ表示する警告（任意） */
+@media screen and (orientation: portrait) {
+    #title-logo { font-size: 2.5rem; }
+}
+#touch-controls {
+    position: fixed;
+    bottom: 0; left: 0;
+    width: 100%; height: 100%;
+    pointer-events: none;
+    z-index: 9999; /* 他のUIより必ず手前に出す */
+    display: block; 
+}
+
+#touch-controls button {
+    pointer-events: auto; /* ボタンだけ反応させる */
+    user-select: none;
+    -webkit-tap-highlight-color: transparent;
+}
+
+/* ジョイスティック（左下） */
+#joystick-container {
+    position: absolute;
+    bottom: 50px; left: 50px;
+    width: 140px; height: 140px;
+    pointer-events: auto; /* ここでタッチを反応させる */
+}
+
+#joystick-base {
+    width: 100%; height: 100%;
+    background: rgba(255, 255, 255, 0.1);
+    border: 3px solid rgba(255, 255, 255, 0.3);
+    border-radius: 50%;
+    position: relative;
+    box-sizing: border-box;
+}
+
+#joystick-handle {
+    width: 60px; height: 60px;
+    background: rgba(0, 210, 255, 0.6); /* 1Pカラー（ネオンブルー） */
+    border: 2px solid #fff;
+    border-radius: 50%;
+    position: absolute;
+    top: 50%; left: 50%;
+    transform: translate(-50%, -50%); /* 最初は中心 */
+    box-shadow: 0 0 15px rgba(0, 210, 255, 0.8);
+    pointer-events: none; /* ハンドル自体はイベントを邪魔しない */
+}
+
+/* アクション・ショット（右下・斜め配置） */
+#touch-buttons {
+    position: absolute;
+    bottom: 40px; right: 40px;
+    width: 200px; height: 150px;
+}
+/* 右下：ショットボタン（ファミコンのAボタン位置） */
+.shot-btn {
+    position: absolute;
+    bottom: 10px; right: 10px;
+    width: 80px; height: 80px;
+    background: rgba(255, 0, 0, 0.4);
+    border: 3px solid #ff4444; border-radius: 50%;
+    color: white; font-weight: bold;
+}
+/* その左上：アクションボタン（ファミコンのBボタン位置） */
+.action-btn {
+    position: absolute;
+    bottom: 60px; right: 100px;
+    width: 70px; height: 70px;
+    background: rgba(0, 210, 255, 0.4);
+    border: 3px solid var(--neon-blue); border-radius: 50%;
+    color: white; font-weight: bold;
+}
+
+/* アクティブ時の演出 */
+#touch-controls button:active {
+    background: rgba(255,255,255,0.5);
+    transform: scale(0.9);
+}
+/* トグルスイッチの見た目 */
+.switch { position: relative; display: inline-block; width: 60px; height: 34px; }
+.switch input { opacity: 0; width: 0; height: 0; }
+.slider {
+    position: absolute; cursor: pointer; top: 0; left: 0; right: 0; bottom: 0;
+    background-color: #333; transition: .4s; border-radius: 34px;
+}
+.slider:before {
+    position: absolute; content: ""; height: 26px; width: 26px; left: 4px; bottom: 4px;
+    background-color: white; transition: .4s; border-radius: 50%;
+}
+input:checked + .slider { background-color: var(--neon-blue); }
+input:checked + .slider:before { transform: translateX(26px); }
+ #mode-select-screen { 
+    display: flex; 
+    flex-direction: row; 
+    flex-wrap: wrap; /* ★重要：幅が足りない時に自動で折り返す */
+    justify-content: center; 
+    align-items: center; 
+    gap: 20px; 
+    width: 100vw;
+    height: 100vh;
+    box-sizing: border-box;
+    padding: 20px;
+    overflow-y: auto; /* ★重要：縦に並んだ時にスクロールできるようにする */
+}
+
+.mode-card { 
+    width: 280px; /* 少しスリムにして余裕を持たせる */
+    min-height: 200px; /* 高さを固定せず、中身に合わせる */
+    background: rgba(255,255,255,0.05); 
+    border: 2px solid #333; 
+    border-radius: 20px; 
+    cursor: pointer; 
+    transition: 0.3s; 
+    display: flex; 
+    flex-direction: column; 
+    align-items: center; 
+    justify-content: center; 
+    text-align: center;
+    padding: 20px;
+    box-sizing: border-box;
+}
+
+/* スマホ用の微調整：画面が狭いときはカードを少し小さくする */
+@media screen and (max-width: 600px) {
+    .mode-card {
+        width: 100%; /* 横幅いっぱいに広げる */
+        max-width: 320px;
+        padding: 15px;
+    }
+    #mode-select-screen {
+        padding-top: 50px; /* 上に余白を作って窮屈さを解消 */
+        justify-content: flex-start; /* スクロールしやすいように上詰めに */
+    }
+}
+
+    .finish-impact {
+    backdrop-filter: grayscale(1) contrast(2.5) brightness(1.2);
+    }
+    .key-config-btn {
+    background: #222;
+    color: var(--neon-blue);
+    border: 1px solid var(--neon-blue);
+    padding: 5px 10px;
+    min-width: 100px;
+    cursor: pointer;
+    border-radius: 4px;
+    transition: 0.2s;
+}
+.key-config-btn.waiting {
+    background: var(--neon-red) !important;
+    color: white !important;
+    border-color: white !important;
+    box-shadow: 0 0 15px var(--neon-red);
+    animation: blink 0.5s infinite;
+}
+@keyframes blink { 50% { opacity: 0.6; } }
+    </style>
+</head>
+<body>
+    <div id="title-screen">
+    <div id="title-inner-container">
+        <div id="title-logo">3D TANK BATTLE</div>
+        <button id="start-button">START GAME</button>
+    </div>
+</div>
+<div id="touch-controls" style="display: none;">
+    <div id="joystick-container">
+        <div id="joystick-base">
+            <div id="joystick-handle"></div>
+        </div>
+    </div>
+
+    <div id="touch-buttons">
+        <button class="action-btn" id="btn-action">ACTION</button>
+        <button class="shot-btn" id="btn-shot">SHOT</button>
+    </div>
+</div>
+    <div id="impact-overlay" style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; z-index: 1000; transition: backdrop-filter 0.1s;"></div>
+    <div id="speed-lines" style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; background: radial-gradient(circle, transparent 20%, rgba(0,0,0,0.9) 100%); opacity: 0; z-index: 999; pointer-events: none;"></div>
+    <div id="finish-ui" style="position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%) scale(5); color: #ffaa00; font-size: 120px; font-weight: bold; opacity: 0; z-index: 1001; pointer-events: none; text-shadow: 0 0 20px #f00; transition: 0.3s; white-space: nowrap;">FINISH</div>
+<div id="mode-select-screen" style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; background: radial-gradient(circle, #1a1a1a 0%, #000 100%); display: flex; flex-direction: column; align-items: center; justify-content: center; z-index: 1000;">
+
+    <button onclick="window.startTutorial(window.configKeysP1 || configKeysP1)" style="position:absolute; top:10px; left:10px; background:var(--neon-green); color:black; border:none; border-radius:4px; cursor:pointer; font-size:12px; padding:5px 10px; font-weight:bold; z-index:110;">TUTORIAL</button>
+
+    <button id="settings-open-btn" onclick="openSettings()" style="position: absolute; top: 20px; right: 20px; font-size: 20px; background: rgba(0,210,255,0.1); border: 1px solid var(--neon-blue); color: white; cursor: pointer; border-radius: 8px; padding: 10px 15px; z-index: 110;">⚙ 操作設定</button>
+
+
+
+    <h1 style="font-size: 4em; margin-bottom: 50px; text-align: center; color: var(--neon-blue); text-shadow: 0 0 20px var(--neon-blue);">TANK BATTLE<br><span style="font-size: 0.4em; color: var(--neon-orange);">SELECT MODE</span></h1>
+
+<div style="display: flex; gap: 30px;">
+
+     <div class="mode-card-container">
+    <div class="mode-card" onclick="selectGameMode('1p')">
+        <div class="icon">⚔️</div>
+        <h2>VS CPU</h2>
+        <p>1 Player Battle</p>
+    </div>
+
+    <div class="mode-card" onclick="selectGameMode('2p')">
+        <div class="icon">👥</div>
+        <h2>LOCAL 2P</h2>
+        <p>Same Device VS</p>
+    </div>
+
+    <div class="mode-card online" onclick="openOnlineLobby()">
+        <div class="icon">🌐</div>
+        <h2 style="color: var(--neon-blue);">ONLINE VS</h2>
+        <p>Multi-Device Battle</p>
+    </div>
+</div>
+
+        </div> <div id="settings-modal" style="display: none; position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); width: 320px; z-index: 2000; flex-direction: column; padding: 25px; background: #1a1a1a; border: 2px solid var(--neon-blue); border-radius: 15px; box-shadow: 0 0 30px rgba(0,0,0,0.9);">
+
+            <button onclick="resetKeysToDefault()" style="position:absolute; top:10px; right:10px; background:#444; color:white; border:none; border-radius:4px; cursor:pointer; font-size:12px; padding:5px 10px;">リセット</button>
+
+            <button onclick="startAutoConfigAll()" style="position:absolute; top:10px; left:10px; background:var(--neon-blue); color:black; border:none; border-radius:4px; cursor:pointer; font-size:12px; padding:5px 10px; font-weight:bold;">すべて設定</button>
+
+    <h2 style="text-align: center; color: var(--neon-blue); margin: 0 0 10px 0;">1P操作設定</h2>
+
+    <p style="font-size: 12px; color: #aaa; text-align: center; margin-bottom: 20px;">※VS CPUモード時のみ有効</p>
+
+    <div style="margin-top: 20px; display: flex; align-items: center; gap: 15px; border-top: 1px solid #444; padding-top: 15px;">
+
+    <span>タッチ操作UIを表示:</span>
+
+    <label class="switch">
+
+        <input type="checkbox" id="touch-toggle">
+
+        <span class="slider"></span>
+
+    </label>
+
+</div>
+    <div style="display: flex; flex-direction: column; gap: 12px;">
+ <div class="key-config-item"><span>前進:</span> <button id="key-up" class="key-config-btn" onclick="startKeyConfig('up')">W</button></div>
+<div class="key-config-item"><span>後退:</span> <button id="key-down" class="key-config-btn" onclick="startKeyConfig('down')">S</button></div>
+<div class="key-config-item"><span>左回転:</span> <button id="key-left" class="key-config-btn" onclick="startKeyConfig('left')">A</button></div>
+<div class="key-config-item"><span>右回転:</span> <button id="key-right" class="key-config-btn" onclick="startKeyConfig('right')">D</button></div>
+<div class="key-config-item"><span>射撃:</span> <button id="key-shot" class="key-config-btn" onclick="startKeyConfig('shot')">Q</button></div>
+<div class="key-config-item"><span>スキル:</span> <button id="key-skill" class="key-config-btn" onclick="startKeyConfig('skill')">左Shift</button></div>
+    </div>
+    <button onclick="closeSettings()" style="margin-top: 25px; padding: 10px; background: var(--neon-blue); border: none; color: black; font-weight: bold; cursor: pointer; border-radius: 5px;">保存して閉じる</button>
+</div>
+</div>
+
+<div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 15px;">
+    
+<div id="online-lobby-screen" style="display: none;" class="screen">
+    <div id="online-lobby-inner" style="width: 95%; max-width: 1000px;">
+        <h2 style="text-shadow: 0 0 20px var(--neon-blue); margin-bottom: 15px;">ONLINE LOBBY</h2>
+        
+        <div class="lobby-panels" style="display: flex; flex-direction: row; gap: 20px; align-items: stretch;">
+            
+            <div class="lobby-panel" style="flex: 1; display: flex; flex-direction: column; justify-content: space-between;">
+                <div>
+                    <h3 style="color: var(--neon-blue); margin-top: 0; font-size: 1.1em;">HOST GAME</h3>
+                    <div class="host-settings" style="text-align: left; font-size: 0.85em;">
+                        <div style="margin-bottom: 8px;">
+                            <label>STAGE</label>
+                            <select id="online-stage-select" style="width: 100%;">
+                                <option value="tactical">テクニカルアリーナ</option>
+                                <option value="fortress">要塞</option>
+                                <option value="city">都会</option>
+                                <option value="labyrinth">迷宮</option>
+                                <option value="the lone fortress">孤高の要塞</option>
+                            </select>
+                        </div>
+                        <div style="margin-bottom: 8px;">
+                            <label>TIME</label>
+                            <select id="online-time-limit" style="width: 100%;">
+                                <option value="180">3 mins</option>
+                                <option value="600">10 mins</option>
+                                <option value="99999">No Limit</option>
+                            </select>
+                        </div>
+                        <div style="margin-bottom: 8px;">
+                            <label>WIN</label>
+                            <select id="online-win-condition" style="width: 100%;">
+                                <option value="1">1 Point</option>
+                                <option value="3" selected>3 Points</option>
+                                <option value="5">5 Points</option>
+                            </select>
+                        </div>
+                    </div>
+                </div>
+                <div>
+                    <button class="btn btn-blue" onclick="createOnlineRoom()" style="width:100%; padding: 10px;">ID発行</button>
+                    <div id="my-id-display" style="margin-top: 10px; font-size: 0.9em;">
+                        ROOM ID: <span id="generated-id-display" style="color: var(--neon-green); font-weight: bold; font-size: 1.2em;">----</span>
+                    </div>
+                </div>
+            </div>
+
+            <div class="lobby-panel" style="flex: 1; display: flex; flex-direction: column; justify-content: center; gap: 20px;">
+                <h3 style="color: var(--neon-green); margin-top: 0; font-size: 1.1em;">JOIN GAME</h3>
+                <div style="width: 100%;">
+                    <p style="font-size: 0.75em; color: #aaa; margin-bottom: 10px;">教えてもらったIDを入力</p>
+                    <input type="text" id="join-id-input" placeholder="0000" maxlength="4" 
+                           inputmode="numeric" 
+                           style="width: 80%; font-size: 1.5em; letter-spacing: 8px; text-align: center; background: rgba(0,0,0,0.5); border: 1px solid var(--neon-green); color: white; padding: 10px; border-radius: 5px;">
+                </div>
+                <button class="btn btn-green" onclick="joinOnlineRoom()" style="width:100%; padding: 15px;">接続する</button>
+            </div>
+
+        </div>
+
+        <button onclick="backToModeSelect()" class="back-btn" style="margin-top: 20px; font-size: 0.8em; opacity: 0.6;">BACK</button>
+    </div>
+</div>
+<div id="lobby-notification" style="display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.85); z-index: 5000; justify-content: center; align-items: center; backdrop-filter: blur(5px);">
+    <div class="glass-panel" style="padding: 30px; text-align: center; border: 2px solid var(--neon-blue); min-width: 320px; animation: neon-pulse 1.5s infinite alternate;">
+        <h3 id="lobby-notice-title" style="color: var(--neon-blue); margin-top: 0; letter-spacing: 2px; text-shadow: 0 0 10px var(--neon-blue);">SYSTEM MESSAGE</h3>
+        <p id="lobby-notice-text" style="font-size: 1.1em; margin: 20px 0; white-space: pre-wrap; line-height: 1.6; color: white;"></p>
+        <button class="btn btn-blue" onclick="closeLobbyNotice()" style="padding: 10px 40px; cursor: pointer; background: transparent; color: var(--neon-blue); border: 1px solid var(--neon-blue); transition: 0.3s;">CLOSE</button>
+    </div>
+</div>
+
+<div id="p1-slots" class="slots-container"></div>
+    <div id="ready-go-overlay">READY</div>
+    <div id="pause-screen"><h2 style="font-size: 4em; color: var(--neon-orange);">PAUSED</h2><button class="btn btn-green" onclick="togglePause()">RESUME</button><button class="btn btn-blue" onclick="resetBattle()">RESTART</button><button class="btn btn-gray" onclick="goToCustom()">CUSTOM SCREEN</button><button class="btn btn-red" onclick="location.reload()">TITLE</button></div>
+    <div id="skill-popup"><div class="popup-content glass-panel"><div style="display:flex; justify-content:space-between; margin-bottom:20px;"><div style="font-size:1.5em; color:var(--neon-blue);">SELECT SKILL</div><button class="btn-green" style="padding:5px 20px;" onclick="confirmSkill()">SET CARD</button></div><div id="card-list" class="card-container"></div></div></div>
+<div id="custom-screen">
+        <div id="tank-display-container" class="glass-panel">
+            <div id="display-player-name">PLAYER 1</div>
+            <div id="tank-canvas-wrapper"></div>
+        </div>
+<div id="custom-back-btn" onclick="window.backToModeSelect()" 
+     style="position: absolute; top: 30px; left: 30px; width: 60px; height: 60px; background: rgba(255,255,255,0.1); border: 2px solid white; border-radius: 50%; display: flex; align-items: center; justify-content: center; cursor: pointer; z-index: 110; transition: 0.3s;" 
+     onmouseover="this.style.background='white'; this.querySelector('span').style.color='black'" 
+     onmouseout="this.style.background='rgba(255,255,255,0.1)'; this.querySelector('span').style.color='white'">
+    <span style="font-size: 30px; transform: scaleX(-1); color: white; pointer-events: none;">➔</span>
+</div>
+        <div id="menu-controls">
+            <h1>TANK BATTLE CUSTOM</h1>
+
+            <div class="menu-section">
+                <h3>1. PLAYER SETTINGS</h3>
+                <div class="player-tabs">
+                    <button id="tab-p1" class="tab-btn active-p1" onclick="window.updateCustomTank('p1')">PLAYER 1 (Blue)</button>
+                    <button id="tab-p2" class="tab-btn" onclick="window.updateCustomTank('p2')">PLAYER 2 (Red)</button>
+                </div>
+            </div>
+
+           <div class="menu-section">
+    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
+        <h3 style="margin: 0;">2. SKILL CARDS (3)</h3>
+        <div style="display: flex; gap: 8px;">
+            <button onclick="window.clearAllSkills()" class="control-btn" style="background: #444; font-size: 11px; padding: 4px 8px; cursor: pointer; border: 1px solid #666; color: white; border-radius: 4px;">すべて外す</button>
+            <button onclick="window.randomizeSkills()" class="control-btn" style="background: var(--neon-blue); font-size: 11px; padding: 4px 8px; cursor: pointer; border: 1px solid #00d2ff; color: white; border-radius: 4px;">ランダム</button>
+        </div>
+    </div>
+    <div class="skill-slots" id="skill-slots-container"></div>
+</div>
+           <div style="display: flex; gap: 10px;">
+                <div class="menu-section" style="flex: 1;">
+                    <div id="online-hidden-rules">
+                    <h3>3. WIN CONDITION</h3>
+                    <select id="win-condition" onchange="saveGameSettings()">
+                        <option value="1">1 Point</option>
+                        <option value="3" selected>3 Points</option>
+                        <option value="5">5 Points</option>
+                    </select>
+                    </div>
+                </div>
+                <div class="menu-section" style="flex: 1;">
+                    <div id="online-hidden-time">
+                    <h3>TIME LIMIT</h3>
+                    <select id="time-limit" onchange="saveGameSettings()">
+                        <option value="60">1 min</option>
+                        <option value="180" selected>3 mins</option>
+                        <option value="300">5 mins</option>
+                        <option value="600">10 mins</option>
+                        <option value="99999">No Limit</option>
+                    </select>
+                    </div>
+                </div>
+            </div>
+            <hr style="border: 0; border-top: 1px solid #333; width: 100%;">
+<div style="display: flex; gap: 20px; align-items: flex-start;">
+            <div class="menu-section">
+                <div id="online-hidden-stage">
+                <h3>4. STAGE SELECT</h3>
+               <select id="stage-select">
+    <option value="tactical">テクニカルアリーナ</option>
+    <option value="fortress">要塞</option>
+    <option value="city">都会</option>
+    <option value="labyrinth">迷宮</option>
+    <option value="the lone fortress">孤高の要塞</option>
+</select>
+</div>
+            </div>
+
+           <div class="menu-section">
+            <div id="online-hidden-cpu">
+    <h3>5. SELECT CPULEVEL</h3>
+    <select id="cpu-level-select" onchange="updateCPULevel()">
+        <option value="1">Lv.1 (初心者)</option>
+        <option value="2">Lv.2</option>
+        <option value="3" selected>Lv.3 (標準)</option>
+        <option value="4">Lv.4</option>
+        <option value="5">Lv.5 (熟練)</option>
+        <option value="6">Lv.6</option>
+        <option value="7">Lv.7 (達人)</option>
+        <option value="8">Lv.8</option>
+        <option value="9">Lv.9 (最強)</option>
+    </select>
+    </div>
+</div>
+        </div>
+        <div id="start-battle-btn">
+            <button class="btn btn-green" style="width:100%; margin:10px 0 5px 0;" onclick="window.startGame()">START BATTLE</button>
+            </div>
+            <div style="text-align: center; font-size: 0.9em; color: var(--neon-orange); font-style: italic; font-weight: bold;">
+                P1: WASD + Q | P2: Arrows + Enter
+            </div>
+        </div>
+    </div>
+    <div id="result-screen"><h2 id="winner-msg" style="font-size: 3em;">WINNER</h2><button class="btn btn-blue" onclick="location.reload()">TITLE</button></div>
+    <button id="pause-trigger" onclick="togglePause()">II</button>
+    <div id="game-ui">
+        <div class="score-board">
+            <span id="score-p1-val" style="color: var(--neon-blue);">0</span>
+            <div id="game-timer" style="font-size: 0.6em; color: var(--neon-orange); align-self: center; margin: 0 10px;">03:00</div>
+            <span id="score-p2-val" style="color: var(--neon-red);">0</span>
+        </div><div id="ui-p1" class="ui-container"><div class="ammo-display" style="border-left: 4px solid var(--neon-blue);">AMMO: <span id="ammo-p1-val">5</span></div><div class="cool-gauge"><div id="gauge-p1" class="gauge-bar"></div></div></div><div id="ui-p2" class="ui-container"><div class="ammo-display" style="border-right: 4px solid var(--neon-red); text-align:right;">AMMO: <span id="ammo-p2-val">5</span></div><div class="cool-gauge"><div id="gauge-p2" class="gauge-bar"></div></div></div></div>
+
+    <script type="importmap">{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js" } }</script>
+     <script src="https://unpkg.com/peerjs@1.5.2/dist/peerjs.min.js"></script>
+<script src="multiplayer.js"></script>
+    <script type="module">
+
+        let isOnlineMode = false; // 通信対戦中かどうか
+        let peer = null;          // PeerJSの本体
+        let conn = null;          // 相手との接続
+        // --- 画面遷移管理（統合版：これ1つにまとめます） ---
+window.playerSkills = { p1: [], p2: [] };
+// モード選択画面に戻る
+window.backToModeSelect = () => {
+    // 関連する画面をすべて隠す
+    const screens = ['custom-screen', 'online-lobby-screen', 'game-ui', 'pause-screen', 'result-screen'];
+    screens.forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.style.display = 'none';
+    });
+
+    // モード選択を表示
+    document.getElementById('mode-select-screen').style.display = 'flex';
+    
+    gameState = 'MODE_SELECT'; 
+    isOnlineMode = false;
+    showTouchUI(false); // タッチパネルを隠す
+    
+    // 重要：画面分割を解除して全画面に戻す
+    if (typeof renderer !== 'undefined') {
+        renderer.setScissorTest(false);
+        renderer.setViewport(0, 0, window.innerWidth, window.innerHeight);
+    }
+};
+
+// カスタム画面へ移動
+window.goToCustom = () => {
+    window.resetBattle(); // 状態リセット
+    
+    // 他の画面を隠す
+    document.getElementById('title-screen').style.display = 'none';
+    document.getElementById('mode-select-screen').style.display = 'none';
+    document.getElementById('pause-screen').style.display = 'none';
+    document.getElementById('game-ui').style.display = 'none';
+    document.getElementById('pause-trigger').style.display = 'none';
+    
+    // カスタム画面を表示
+    document.getElementById('custom-screen').style.display = 'flex';
+    
+    gameState = 'CUSTOM';
+    showTouchUI(false); 
+    if (typeof updateUI === 'function') updateUI();
+};
+
+// 1Pモード（CPU戦）開始
+window.start1PMode = () => {
+    isCPUMode = true;
+    window.goToCustom(); // カスタム画面の表示処理を使い回す
+};
+
+// オンラインロビーを開く（デバッグ強化版）
+window.openOnlineLobby = () => {
+    console.log("DEBUG: openOnlineLobbyが呼ばれました");
+
+    // 全画面を確実に隠す（カスタム画面も含む）
+    const allScreens = [
+        'mode-select-screen', 
+        'custom-screen', 
+        'title-screen', 
+        'game-ui', 
+        'result-screen'
+    ];
+    allScreens.forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.style.display = 'none';
+    });
+
+    // ロビー画面だけを表示
+    const lobby = document.getElementById('online-lobby-screen');
+    if (lobby) {
+        lobby.style.display = 'flex';
+        console.log("DEBUG: ロビー画面を表示に設定しました");
+    } else {
+        console.error("ERROR: online-lobby-screen が見つかりません");
+    }
+
+    gameState = 'LOBBY'; // 状態をLOBBYに固定
+    isOnlineMode = true;
+    showTouchUI(false);
+};
+// タンクバトル.html 内の script module
+
+window.goToOnlineCustom = () => {
+    // 1. 画面の切り替え
+    document.getElementById('online-lobby-screen').style.display = 'none';
+    document.getElementById('custom-screen').style.display = 'flex';
+    
+    gameState = 'CUSTOM';
+    isOnlineMode = true;
+    opponentReady = false; // multiplayer.js内の変数をリセット
+
+    // 2. ホスト以外が触ってはいけない項目を隠す（IDを統合して整理）
+    const idsToHide = [
+        'online-hidden-rules',
+        'online-hidden-time',
+        'online-hidden-stage',
+        'online-hidden-cpu',
+        'start-battle-btn',
+        'tab-p2'
+    ];
+    
+    idsToHide.forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.style.display = 'none';
+    });
+
+    // 3. プレイヤー表示をP1にリセット
+    if (window.updateCustomTank) window.updateCustomTank('p1');
+
+    // 4. READYボタンの制御
+    let readyBtn = document.getElementById('online-ready-btn');
+    if (!readyBtn) {
+        readyBtn = document.createElement('button');
+        readyBtn.id = 'online-ready-btn';
+        readyBtn.className = 'btn btn-green'; 
+        readyBtn.style.width = "100%";
+        readyBtn.style.marginTop = "20px";
+        document.getElementById('menu-controls').appendChild(readyBtn);
+    }
+    
+    readyBtn.style.display = 'block';
+    readyBtn.disabled = false;
+    readyBtn.innerText = 'READY';
+    readyBtn.style.background = ''; 
+
+    readyBtn.onclick = () => {
+        readyBtn.innerText = "WAITING FOR PARTNER...";
+        readyBtn.style.background = "#555";
+        readyBtn.disabled = true;
+        
+        // multiplayer.js の送信関数を呼ぶ
+        window.sendReadySignal();
+        
+        // もし相手が先にREADYしてたら開始
+        if (typeof checkBothReady === 'function') checkBothReady();
+    };
+};
+        // --- 自動横画面固定ロジック ---
+function attemptLockOrientation() {
+    
+    const de = document.documentElement;
+    
+    // フルスクリーン化を試みる
+    if (de.requestFullscreen) {
+        de.requestFullscreen().then(() => {
+            // フルスクリーン成功後に横画面(landscape)に固定
+            if (screen.orientation && screen.orientation.lock) {
+                screen.orientation.lock('landscape').catch(err => {
+                    console.log("方向ロック失敗:", err);
+                });
+            }
+        }).catch(err => {
+            console.log("フルスクリーン失敗:", err);
+        });
+    }
+}
+
+// 画面のどこかをタップ/クリックした時に発動するようにする
+// (ブラウザの制限で、ユーザーの操作がないとフルスクリーンや固定ができないため)
+window.addEventListener('mousedown', attemptLockOrientation, { once: true });
+window.addEventListener('touchstart', attemptLockOrientation, { once: true });
+
+        import * as THREE from 'three';
+window.cpuLevel = 3; // デフォルトはLv.3
+window.updateCPULevel = () => {
+    const select = document.getElementById('cpu-level-select');
+    window.cpuLevel = parseInt(select.value);
+    console.log("CPUレベルを変更:", window.cpuLevel);
+};
+        const SKILL_DATA = {
+            status: [{id:'Speed', name:'High Speed', desc:'Speed UP'}, {id:'Bullet', name:'Power Shot', desc:'Range UP'}, {id:'AmmoUp', name:'Ammo UP', desc:'Ammo Max +1'}, {id:'Armor', name:'Armor', desc:'Anti-Reach Shield'}, {id:'Aim', name:'Aim Assist', desc:'Bullet Size +0.05'}, {id:'Safety', name:'Safety Guard', desc:'Back Speed 1.2'}, {id:'Muzzle', name:'Multi-Barrel', desc:'Bullet +1 per card'}, {id:'FastLoad', name:'Fast Reload', desc:'Reload -0.2s'}],
+            action: [ {id:'Teleport', name:'Teleport', desc:'Instant Move'}, {id:'Mine', name:'Landmine', desc:'Set Trap (Max 3)'}, {id:'Turn', name:'Quick Turn', desc:'180 Degree Spin'}, {id:'Wall', name:'Deploy Wall', desc:'Create Shield (5s)'}, {id:'Decoy', name:'Decoy Tank', desc:'Spawn Dummy (Max 2)'}, {id:'Laser', name:'laser Shot', desc:'penetration-wall'}, {id:'Smoke', name:'Smoke Screen', desc:'Vision Blocking'},{id:'LimitBreak', name:'Limit Break', desc:'Passive boost + Active Overload'}]
+        };
+
+        let gameState = 'MODE_SELECT', isPaused = false, isStarting = false;
+// グローバル変数としてCPUフラグを定義（コードの最初の方に置いてください）
+let isCPUMode = false;
+// --- 追加：設定画面を制御するプログラム ---
+// window. を付けてグローバル変数であることを明確にする
+
+window.configKeysP1 = { 
+    up: 'KeyW', down: 'KeyS', left: 'KeyA', right: 'KeyD', shot: 'KeyQ', skill: 'ShiftLeft' 
+};
+
+// 2P用も定義しておく（エラー防止）
+window.configKeysP2 = { 
+    up: 'ArrowUp', down: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight', shot: 'enter', skill: 'srash' 
+};
+// ボタンから呼び出す用の関数
+window.startTutorialFromButton = () => {
+    if (typeof window.startTutorial === 'function') {
+        window.startTutorial(window.configKeysP1);
+    } else {
+        alert("チュートリアルの読み込みに失敗しました。tutorial.jsが同じフォルダにあるか確認してください。");
+    }
+};
+let isConfiguring = null; 
+// --- 追加：自動設定用の管理 ---
+const CONFIG_ORDER = ['up', 'down', 'left', 'right', 'shot', 'skill'];
+let isAutoConfiguring = false;
+
+window.startAutoConfigAll = () => {
+    isAutoConfiguring = true;
+    window.startKeyConfig(CONFIG_ORDER[0]);
+};
+
+
+// --- 設定画面の制御 (windowに登録してHTMLから呼べるようにする) ---
+window.openSettings = () => {
+    const modal = document.getElementById('settings-modal');
+    if (modal) modal.style.display = 'flex';
+};
+
+// --- キー設定を初期状態に戻す関数 ---
+window.resetKeysToDefault = () => {
+    // 1. 内部データを初期値に書き換え
+    configKeysP1 = { 
+        up: 'KeyW', 
+        down: 'KeyS', 
+        left: 'KeyA', 
+        right: 'KeyD', 
+        shot: 'KeyQ', 
+        skill: 'ShiftLeft' 
+    };
+
+    // 2. 画面上のボタン表示を更新
+    Object.keys(configKeysP1).forEach(id => {
+        const btn = document.getElementById(`key-${id}`);
+        if (btn) {
+            // KeyW -> W, ShiftLeft -> Shift などの表示変換
+            let display = configKeysP1[id].replace('Key', '').replace('Arrow', '');
+            if (display === 'ShiftLeft') display = '左Shift';
+            btn.innerText = display;
+        }
+    });
+
+    console.log("キー設定をリセットしました");
+};
+
+
+window.closeSettings = () => {
+    const modal = document.getElementById('settings-modal');
+    if (modal) modal.style.display = 'none';
+    isConfiguring = null;
+    isAutoConfiguring = false;
+    // --- ローカルストレージに保存 ---
+    localStorage.setItem('tank_key_config_p1', JSON.stringify(configKeysP1));
+    console.log("キー設定を保存しました");
+};
+
+window.startKeyConfig = (action) => {
+    isConfiguring = action;
+    document.querySelectorAll('.key-config-btn').forEach(b => b.classList.remove('waiting'));
+    const targetBtn = document.getElementById(`key-${action}`);
+    if (targetBtn) {
+        targetBtn.classList.add('waiting');
+        targetBtn.innerText = "入力待ち...";
+    }
+};
+
+// --- 追加：キー設定の読み込み ---
+window.loadKeyConfig = () => {
+    const saved = localStorage.getItem('tank_key_config_p1');
+    if (saved) {
+        configKeysP1 = JSON.parse(saved);
+        // 設定画面のボタン表示も更新しておく
+        Object.keys(configKeysP1).forEach(id => {
+            const btn = document.getElementById(`key-${id}`);
+            if (btn) {
+                let display = configKeysP1[id];
+                if (display === 'ShiftLeft') display = '左Shift';
+                else if (display === 'ShiftRight') display = '右Shift';
+                else display = display.replace('Key', '').replace('Arrow', '');
+                btn.innerText = display;
+            }
+        });
+    }
+};
+
+
+// --- キー入力監視の修正 ---
+window.addEventListener('keydown', (e) => {
+    // --- キー設定モード中の処理 ---
+    if (isConfiguring) {
+        configKeysP1[isConfiguring] = e.code;
+        const btn = document.getElementById(`key-${isConfiguring}`);
+        if (btn) {
+            let display = e.code;
+            if (display === 'ShiftLeft') display = '左Shift';
+            else if (display === 'ShiftRight') display = '右Shift';
+            else display = display.replace('Key', '').replace('Arrow', '');
+            btn.innerText = display;
+            btn.classList.remove('waiting');
+        }
+
+        const currentIdx = CONFIG_ORDER.indexOf(isConfiguring);
+        const nextKey = CONFIG_ORDER[currentIdx + 1];
+        isConfiguring = null;
+
+        // 自動設定モードなら、0.1秒後に次のキー設定を開始
+        if (isAutoConfiguring && nextKey) {
+            setTimeout(() => {
+                window.startKeyConfig(nextKey);
+            }, 100);
+        } else {
+            isAutoConfiguring = false;
+        }
+
+        e.preventDefault();
+        return;
+    }
+
+    // --- 通常のゲーム入力処理 ---
+    keys[e.code] = true;
+    if (e.code === 'Space') {
+        if (typeof window.togglePause === 'function') window.togglePause();
+    }
+});
+
+window.addEventListener('keyup', (e) => {
+    keys[e.code] = false;
+});
+// ゲームモード選択
+
+// ゲームモード選択関数
+window.selectGameMode = (mode) => {
+    const modeSelect = document.getElementById('mode-select-screen');
+    const customScreen = document.getElementById('custom-screen');
+
+    if (mode === 'online') {
+        // 通信対戦ロジックへ（multiplayer.js で定義予定）
+        startOnlineMatching();
+        return;
+    }
+
+    // 既存の1P/2P処理
+    isCPUMode = (mode === '1p');
+    gameState = 'CUSTOM';
+    
+    if (modeSelect) modeSelect.style.display = 'none';
+    if (customScreen) {
+        customScreen.style.display = 'flex';
+        if (window.adjustAllScreensScale) window.adjustAllScreensScale();
+    }
+
+    document.getElementById('tab-p2').innerText = isCPUMode ? "CPU (Red)" : "PLAYER 2 (Red)";
+    window.updateCustomTank('p1');
+};
+
+
+// --- スキル一括操作機能 ---
+
+// 1. すべて外すボタン
+window.clearAllSkills = function() {
+    // 現在選択されているプレイヤー（selectedPlayer: 'p1' または 'p2'）のスロットを空にする
+    playerSkills[selectedPlayer] = [null, null, null];
+    
+    // UIを更新
+    if (typeof renderSlots === 'function') renderSlots();
+    
+    // 保存（先ほど作った関数を呼ぶ）
+    if (typeof saveGameSettings === 'function') saveGameSettings();
+    
+    console.log(selectedPlayer + " のスキルをすべて外しました");
+};
+// 2. ランダムボタン
+window.randomizeSkills = function() {
+    // 選択可能なスキル名のリスト（あなたのコードのスキル名に合わせて調整してください）
+   const actionSkills = ['Laser', 'Mine', 'Wall', 'Teleport', 'LimitBreak', 'Turn', 'Decoy', 'smoke'];
+   const statusSkills = ['Bullet', 'Armor', 'Speed', 'Aim', 'AmmoUp', 'Safety', 'Muzzle', 'Fastload',]; 
+    // 3つのスロットそれぞれにランダムなスキルを割り当てる
+    playerSkills[selectedPlayer] = [
+        statusSkills[Math.floor(Math.random() * statusSkills.length)],
+        statusSkills[Math.floor(Math.random() * statusSkills.length)],
+        actionSkills[Math.floor(Math.random() * actionSkills.length)]
+    ];
+    
+    // UIを更新
+    if (typeof renderSlots === 'function') renderSlots();
+    
+    // 保存
+    if (typeof saveGameSettings === 'function') saveGameSettings();
+    
+    console.log(selectedPlayer + " のスキルをランダムに設定しました");
+};
+// --- 設定の保存・読み込み機能 ---
+
+// 1. ローカルストレージに現在の設定を保存する
+window.saveGameSettings = function() {
+    const config = {
+        p1Skills: playerSkills.p1,
+        p2Skills: playerSkills.p2,
+        winTarget: parseInt(document.getElementById('win-condition').value),
+        timeLimit: parseInt(document.getElementById('time-limit').value),
+        stage: document.getElementById('stage-select').value
+    };
+    localStorage.setItem('tank_battle_settings', JSON.stringify(config));
+    console.log("Settings saved!");
+}
+
+// 2. 保存された設定を読み込んでUIに反映する
+function loadGameSettings() {
+    const data = localStorage.getItem('tank_battle_settings');
+    if (!data) return;
+
+    const config = JSON.parse(data);
+
+    // スキルデータの復元
+    if (config.p1Skills) playerSkills.p1 = config.p1Skills;
+    if (config.p2Skills) playerSkills.p2 = config.p2Skills;
+
+    // セレクトボックスの復元
+    if (config.winTarget) document.getElementById('win-condition').value = config.winTarget;
+    if (config.timeLimit) document.getElementById('time-limit').value = config.timeLimit;
+    if (config.stage) document.getElementById('stage-select').value = config.stage;
+
+    // UI表示の更新
+    renderSlots();
+}
+
+// ページ読み込み時に自動実行
+// 既存のDOMContentLoadedイベントの中（400行目付近）に追加
+window.addEventListener('DOMContentLoaded', () => {
+    loadGameSettings(); 
+    loadKeyConfig();   
+    function adjustTitleScale() {
+    const container = document.getElementById('title-inner-container');
+    if (!container) return;
+
+    // デザインの基準サイズ (16:9)
+    const baseWidth = 1280;
+    const baseHeight = 720;
+    
+    const winWidth = window.innerWidth;
+    const winHeight = window.innerHeight;
+
+    // 画面全体にフィットさせるための倍率
+    // 縦向き画面でも、横幅いっぱいに横長画面が表示されるようになります
+    let scale = Math.min(winWidth / baseWidth, winHeight / baseHeight);
+
+    // あまりに小さくなりすぎるのを防ぐためのガード（任意）
+    if (scale < 0.2) scale = 0.2;
+
+    container.style.transform = `scale(${scale})`;
+}
+
+// イベントに登録
+window.addEventListener('resize', adjustTitleScale);
+
+// タイトル画面が表示されるタイミングでも実行
+// 例: window.onload や gameState = 'TITLE' になった瞬間
+setTimeout(adjustTitleScale, 10); 
+});
+// ページ読み込み時に実行
+window.addEventListener('load', loadGameSettings);
+        let timeLeft = 180, totalTime = 180, timerInterval = null;
+        let selectedPlayer = 'p1', currentSlotIdx = null, tempSelectedSkill = null;
+        let p1Score = 0, p2Score = 0, winTarget = 3;
+        const playerSkills = { p1: [null, null, null], p2: [null, null, null] }, keys = {}, bullets = [], smokeParticles = [], mines = [], tempWalls = [];
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x87ceeb);
+        const renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.autoClear = false;
+        document.body.appendChild(renderer.domElement);
+
+        const cam1 = new THREE.PerspectiveCamera(70, window.innerWidth/2/window.innerHeight, 0.1, 1000);
+        const cam2 = new THREE.PerspectiveCamera(70, window.innerWidth/2/window.innerHeight, 0.1, 1000);
+        scene.add(new THREE.AmbientLight(0xffffff, 0.8));
+        const dirLight = new THREE.DirectionalLight(0xffffff, 1.2);
+        dirLight.position.set(20, 50, 20);
+        scene.add(dirLight);
+
+        const floorGeo = new THREE.PlaneGeometry(60, 60);
+        const floorMat = new THREE.MeshStandardMaterial({ color: 0x2e7d32, roughness: 0.8 });
+        const floor = new THREE.Mesh(floorGeo, floorMat);
+        floor.rotation.x = -Math.PI/2;
+        scene.add(floor);
+        const grid = new THREE.GridHelper(60, 20, 0x1b5e20, 0x388e3c);
+        grid.position.y = 0.05;
+        scene.add(grid);
+        const decoys = [];
+
+function createTankModel(color) {
+    const g = new THREE.Group();
+    const hMult = 0.9; // 全体の高さ0.9倍
+
+    // --- 共通マテリアル設定 ---
+    const bodyMat = new THREE.MeshStandardMaterial({
+        color: color,
+        transparent: true,
+        metalness: 0.5,
+        roughness: 0.4
+    });
+
+    const skirtMat = new THREE.MeshStandardMaterial({
+        color: 0x333333, // 少し明るいグレーにして溝との差を出す
+        transparent: true,
+        metalness: 0.7,
+        roughness: 0.2
+    });
+
+    const slitMat = new THREE.MeshStandardMaterial({
+        color: 0x050505, // ほぼ黒（溝をはっきり見せる）
+        transparent: true
+    });
+
+    const gunMat = new THREE.MeshStandardMaterial({
+        color: 0x222222,
+        metalness: 0.8,
+        roughness: 0.3,
+        transparent: true
+    });
+
+   // 1. メイン車体 (横幅2.0→1.4, 縦幅3.0→2.1)
+    const bodyHeight = 1.2 * hMult;
+    const body = new THREE.Mesh(new THREE.BoxGeometry(1.4, bodyHeight, 2.1), bodyMat);
+    body.position.y = bodyHeight / 2;
+    g.add(body);
+
+    // 2. サイドスカート (横幅0.4→0.3, 縦幅3.2→2.2, 外側への距離1.1→0.8)
+    const skirtHeight = 1.0 * hMult;
+    const skirtL = new THREE.Mesh(new THREE.BoxGeometry(0.3, skirtHeight, 2.2), skirtMat);
+    skirtL.position.set(-0.8, skirtHeight / 2, 0);
+    const skirtR = skirtL.clone();
+    skirtR.position.x = 0.8;
+    g.add(skirtL, skirtR);
+
+    // キャタピラの「溝」 (位置を0.8に合わせ、範囲を1.0までに縮小)
+    const slitGeom = new THREE.BoxGeometry(0.33, skirtHeight + 0.02, 0.08); 
+    for (let z = -1.0; z <= 1.0; z += 0.3) {
+        const sL = new THREE.Mesh(slitGeom, slitMat);
+        sL.position.set(-0.8, skirtHeight / 2, z);
+        g.add(sL);
+        const sR = sL.clone();
+        sR.position.x = 0.8;
+        g.add(sR);
+    }
+
+    // 3. 砲塔 (横幅1.5→1.1, 縦幅1.6→1.2)
+    const turretHeight = 0.7 * hMult;
+    const turret = new THREE.Mesh(new THREE.BoxGeometry(1.1, turretHeight, 1.2), bodyMat);
+    turret.position.set(0, bodyHeight + (turretHeight / 2) - 0.1, -0.15);
+    g.add(turret);
+
+    // 4. 砲身 (太さ0.15→0.11, 長さ2.0→1.5)
+    const gun = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 1.5), gunMat);
+    gun.rotation.x = Math.PI / 2;
+    gun.position.set(0, turret.position.y, 0.9);
+    g.add(gun);
+
+    // 5. 反応装甲ブロック (サイズと間隔を微調整)
+    const armorGeom = new THREE.BoxGeometry(0.35, 0.2 * hMult, 0.4);
+    for(let i = 0; i < 3; i++) {
+        const block = new THREE.Mesh(armorGeom, bodyMat);
+        block.position.set(-0.4 + i * 0.4, bodyHeight * 0.85, 1.0);
+        g.add(block);
+    }
+
+    // 砲塔の側面装甲 (厚みと幅を調整)
+    const sideArmorL = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.4 * hMult, 0.9), bodyMat);
+    sideArmorL.position.set(-0.6, turret.position.y, -0.15);
+    const sideArmorR = sideArmorL.clone();
+    sideArmorR.position.x = 0.6;
+    g.add(sideArmorL, sideArmorR);
+
+    return g;
+}
+// タッチ操作の状態管理
+const touchKeys = {
+    up: false, down: false, left: false, right: false, shot: false, action: false
+};
+
+// ボタンとキーの紐付け設定
+function setupTouchEvents(btnId, keyCode) {
+    const btn = document.getElementById(btnId);
+    if (!btn) return;
+
+    const press = (e) => {
+        if (e.cancelable) e.preventDefault();
+        
+        // 1. 状態を更新（移動用）
+        keys[keyCode] = true;
+        btn.classList.add('active');
+
+        // 2. 【重要】「押した瞬間」に実行が必要なアクションを直接呼ぶ
+        if (keyCode === 'KeyQ') {
+            // 1Pが弾を撃つ関数を直接実行
+            // ※関数名が 'shoot' であると仮定しています。もし違う場合は書き換えてください。
+            if (typeof window.shoot === 'function') {
+                window.shoot(p1);
+            } else if (typeof shoot === 'function') {
+                shoot(p1);
+            }
+            console.log("DEBUG: タッチでショット実行");
+        }
+
+        // --- アクション (ShiftLeft) の実行 ---
+        if (keyCode === 'ShiftLeft') {
+            // ★ここを triggerActionStart(p1) に書き換えました！
+            if (typeof triggerActionStart === 'function') {
+                triggerActionStart(p1);
+                console.log("DEBUG: triggerActionStart(p1) を実行しました");
+            } else {
+                console.error("DEBUG: triggerActionStart 関数が見つかりません");
+            }
+        }
+    };
+
+    const release = (e) => {
+        if (e.cancelable) e.preventDefault();
+        keys[keyCode] = false;
+        btn.classList.remove('active');
+    };
+
+    btn.addEventListener('touchstart', press, { passive: false });
+    btn.addEventListener('touchend', release, { passive: false });
+    btn.addEventListener('mousedown', press);
+    btn.addEventListener('mouseup', release);
+}
+
+function initAllTouchButtons() {
+    // スティックの初期化（移動キー W,A,S,D をコントロールするように中身を作ります）
+    initJoystick();
+
+    // ショットとアクションは「ボタン」のままなので、これまでの設定を維持
+    setupTouchEvents('btn-shot', 'KeyQ'); 
+    setupTouchEvents('btn-action', 'ShiftLeft');
+    
+    console.log("DEBUG: スティックとアクションボタンを初期化しました");
+}
+function initJoystick() {
+    const base = document.getElementById('joystick-base');
+    const handle = document.getElementById('joystick-handle');
+    if (!base || !handle) {
+        console.error("DEBUG: スティックのHTML要素が見つかりません (#joystick-base or #joystick-handle)");
+        return;
+    }
+
+    let stickActive = false;
+    const maxDistance = 60; // スティックが動く半径
+
+    const handleMove = (e) => {
+        if (!stickActive) return;
+
+        // タッチかマウスか判定して座標取得
+        const touch = e.touches ? e.touches[0] : e;
+        const rect = base.getBoundingClientRect();
+        
+        // ベースの中心座標
+        const centerX = rect.left + rect.width / 2;
+        const centerY = rect.top + rect.height / 2;
+
+        // 中心からの距離
+        let dx = touch.clientX - centerX;
+        let dy = touch.clientY - centerY;
+        const distance = Math.sqrt(dx * dx + dy * dy);
+
+        // 半径制限の計算
+        if (distance > maxDistance) {
+            dx *= maxDistance / distance;
+            dy *= maxDistance / distance;
+        }
+
+        // つまみの位置を物理的に更新
+        handle.style.transform = `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px))`;
+
+        // --- デバッグログ: 座標計算 ---
+        // console.log(`[STICK] dx: ${dx.toFixed(2)}, dy: ${dy.toFixed(2)}, dist: ${distance.toFixed(2)}`);
+
+        // --- キー入力判定 (デッドゾーン 20) ---
+       // --- キー入力判定 (設定されているキーに合わせる) ---
+const threshold = 20;
+
+// 現在の1P設定（configKeysP1）を動的に参照する
+// これにより、設定が 'ArrowUp' でも 'KeyW' でも正しく動くようになります
+keys[configKeysP1.up]    = dy < -threshold; // 上
+keys[configKeysP1.down]  = dy > threshold;  // 下
+keys[configKeysP1.left]  = dx < -threshold; // 左
+keys[configKeysP1.right] = dx > threshold;  // 右
+
+// デバッグ用ログ（設定されているキー名で表示）
+if (dy < -threshold || dy > threshold || dx < -threshold || dx > threshold) {
+    console.log(`[STICK] Active Key: ${configKeysP1.up}=${keys[configKeysP1.up]}, ${configKeysP1.left}=${keys[configKeysP1.left]}`);
+}
+    };
+
+    const handleStart = (e) => {
+        stickActive = true;
+        console.log("[STICK] タッチ開始");
+        handleMove(e);
+    };
+
+    const handleEnd = () => {
+    if (!stickActive) return;
+    stickActive = false;
+    handle.style.transform = `translate(-50%, -50%)`;
+
+    // 1Pの現在の移動キー設定をすべて false に戻す
+    keys[configKeysP1.up]    = false;
+    keys[configKeysP1.down]  = false;
+    keys[configKeysP1.left]  = false;
+    keys[configKeysP1.right] = false;
+
+    console.log("[STICK] 入力リセット");
+};
+    // イベント登録
+    base.addEventListener('touchstart', handleStart, { passive: false });
+    window.addEventListener('touchmove', handleMove, { passive: false });
+    window.addEventListener('touchend', handleEnd);
+    
+    // マウス用（PCブラウザでのテスト）
+    base.addEventListener('mousedown', handleStart);
+    window.addEventListener('mousemove', handleMove);
+    window.addEventListener('mouseup', handleEnd);
+}
+        function createShieldMesh() {
+            const m = new THREE.Mesh(new THREE.SphereGeometry(2.5, 16, 16), new THREE.MeshBasicMaterial({ color: 0x00d2ff, transparent: true, opacity: 0.3, wireframe: true }));
+            m.visible = false; scene.add(m); return m;
+        }
+
+        const p1 = { mesh: createTankModel(0x00d2ff), shield: createShieldMesh(), id:'p1', color: 0x00d2ff, ammo:5, maxAmmo:5, armorCount:0, maxArmor:0, isAlive:true, moveSpeed:0.18, backSpeedMult:0.7, turnSpeed:0.03, bulletSpeed:0.7, bulletLife:100, bulletSize:0.3, bulletCount:1, reloadTime:2000, actionType:null, actionCool:0, actionMax:300, isInvincible: false, isReloading: false };
+        const p2 = { mesh: createTankModel(0xff2200), shield: createShieldMesh(), id:'p2', color: 0xff2200, ammo:5, maxAmmo:5, armorCount:0, maxArmor:0, isAlive:true, moveSpeed:0.18, backSpeedMult:0.7, turnSpeed:0.03, bulletSpeed:0.7, bulletLife:100, bulletSize:0.3, bulletCount:1, reloadTime:2000, actionType:null, actionCool:0, actionMax:300, isInvincible: false, isReloading: false };
+        scene.add(p1.mesh, p2.mesh);
+
+        window.p1 = p1;
+        window.p2 = p2;
+        const walls = [];
+        const addWall = (x, z, w, d, isTemp = false) => {
+            const m = new THREE.Mesh(new THREE.BoxGeometry(w, 4, d), new THREE.MeshStandardMaterial({color: isTemp ? 0x00e676 : 0x5d4037}));
+            m.position.set(x, 2, z); m.userData.box = new THREE.Box3().setFromObject(m);
+            scene.add(m); 
+            if(isTemp) { tempWalls.push(m); setTimeout(() => { scene.remove(m); tempWalls.splice(tempWalls.indexOf(m), 1); }, 5000); }
+            else { walls.push(m); }
+        };
+        const addLowWall = (x, z, w, d) => {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(w, 1, d), new THREE.MeshStandardMaterial({color: 0x90a4ae, transparent: true, opacity: 0.7}));
+    m.position.set(x, 0.5, z); 
+    m.userData.box = new THREE.Box3().setFromObject(m);
+    m.userData.isLowWall = true; // 弾は通るフラグ
+    scene.add(m);
+    walls.push(m); 
+};
+   const buildStage = () => {
+    // 1. セレクトボックスを取得（IDが 'stage-select' であることを確認してください）
+    const stageSelect = document.getElementById('stage-select');
+    if (!stageSelect) {
+        console.error("stage-select 要素が見つかりません");
+        return;
+    }
+    const selected = stageSelect.value;
+    console.log("選択されたステージ:", selected); // デバッグ用
+
+    // 2. 既存の壁をクリア
+    walls.forEach(w => scene.remove(w));
+    walls.length = 0;
+
+    // 3. 外壁の再設置
+    addWall(0, -25.5, 52, 1); addWall(0, 25.5, 52, 1);
+    addWall(-25.5, 0, 1, 52); addWall(25.5, 0, 1, 52);
+
+    // 4. ステージデータの構築
+    // window.StageData["fortress"] のようにアクセスします
+    if (window.StageData && window.StageData[selected]) {
+        console.log(selected + " のデータを読み込みます");
+        window.StageData[selected].build(addWall, addLowWall);
+    } else {
+        console.warn("データが見つからないためデフォルトを生成します:", selected);
+        // デフォルト設定（テクニカルアリーナの内容）
+        addWall(0, 0, 6, 6);
+        addWall(-12, 12, 1, 10); addWall(-16, 8, 8, 1);
+        addWall(12, -12, 1, 10); addWall(16, -8, 8, 1);
+        addWall(12, 12, 1, 10); addWall(8, 16, 10, 1);
+        addWall(-12, -12, 1, 10); addWall(-8, -16, 10, 1);
+    }
+};
+        
+
+        function resolveCollision(p) {
+            const pBox = new THREE.Box3().setFromObject(p.mesh);
+            for (let w of [...walls, ...tempWalls]) {
+                const wBox = w.userData.box;
+                if (pBox.intersectsBox(wBox)) {
+                    const intersect = new THREE.Box3().copy(pBox).intersect(wBox);
+                    const sizeX = intersect.max.x - intersect.min.x;
+                    const sizeZ = intersect.max.z - intersect.min.z;
+                    if (sizeX < sizeZ) {
+                        p.mesh.position.x += (p.mesh.position.x < w.position.x) ? -sizeX : sizeX;
+                    } else {
+                        p.mesh.position.z += (p.mesh.position.z < w.position.z) ? -sizeZ : sizeZ;
+                    }
+                    pBox.setFromObject(p.mesh);
+                }
+            }
+        }
+
+        const resetPlayerPos = (p) => {
+            p.mesh.position.set(p.id==='p1'?-18:18, 0, p.id==='p1'?-18:18);
+            p.mesh.rotation.y = p.id==='p1'?0:Math.PI;
+            p.isInvincible = true; p.mesh.children.forEach(c => c.material.opacity = 0.5);
+            setTimeout(() => { if(!isPaused) p.isInvincible = false; p.mesh.children.forEach(c => c.material.opacity = 1.0); }, 3000);
+        };
+
+        const cScene = new THREE.Scene();
+        const cCam = new THREE.PerspectiveCamera(50, 1, 0.1, 100);
+        cCam.position.set(0, 3, 7); cCam.lookAt(0, 1, 0);
+        const cRenderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+        const cWrapper = document.getElementById('tank-canvas-wrapper');
+        cRenderer.setSize(cWrapper.clientWidth, cWrapper.clientHeight);
+        cWrapper.appendChild(cRenderer.domElement);
+        cScene.add(new THREE.AmbientLight(0xffffff, 2));
+        let cTank = createTankModel(0x00d2ff); cScene.add(cTank);
+
+const titleScreen = document.getElementById('title-screen');
+const startButton = document.getElementById('start-button');
+
+// --- タッチUI制御ロジック (ログ強化版) ---
+
+function showTouchUI(shouldShow) {
+    const ui = document.getElementById('touch-controls');
+    if (!ui) return;
+
+    // 呼び出し元の関数名をスタックから取得（デバッグ用）
+    const caller = new Error().stack.split('\n')[2].trim();
+    
+    console.log(`[UI DEBUG] 実行元: ${caller}`);
+    console.log(`[UI DEBUG] 要求: ${shouldShow ? '表示' : '非表示'}, 現在の gameState: ${gameState}`);
+
+    // ★ポイント：もし「表示」が要求されても、ゲーム中でなければ無視するロジックを検討
+    if (shouldShow && gameState !== 'BATTLE') {
+        console.warn(`[UI DEBUG] ブロック：BATTLE中ではないため表示をキャンセルしました。`);
+        ui.style.display = 'none';
+        return;
+    }
+
+    ui.style.display = shouldShow ? 'block' : 'none';
+}
+
+// 設定を読み込んで適用する関数
+function applyTouchSettings() {
+    const touchToggle = document.getElementById('touch-toggle');
+    if (!touchToggle) return;
+
+    const savedValue = localStorage.getItem('tankGame_touchEnabled');
+    const isEnabled = (savedValue === 'true');
+    
+    // チェックボックスの状態だけ復元
+    touchToggle.checked = isEnabled;
+    
+    // 【修正】ここでは showTouchUI を呼ばない！
+    // 代わりに、初期化が必要な場合だけ実行
+    if (isEnabled && typeof initAllTouchButtons === 'function') {
+        initAllTouchButtons();
+    }
+
+    // ロード直後は必ず隠しておく
+    const ui = document.getElementById('touch-controls');
+    if (ui) ui.style.display = 'none';
+}
+
+// トグルスイッチのイベント
+document.getElementById('touch-toggle').addEventListener('change', (e) => {
+    const status = e.target.checked;
+    localStorage.setItem('tankGame_touchEnabled', status);
+    
+    // 【修正】ONにしても、バトル中でなければ表示しない
+    if (status && gameState === 'BATTLE') {
+        showTouchUI(true);
+    } else {
+        showTouchUI(false);
+    }
+});
+
+// ページ読み込み完了時に実行
+window.addEventListener('load', () => {
+    console.log("DEBUG: ページ読み込み完了。設定を適用します。");
+    applyTouchSettings();
+});
+
+// --- 統合されたスタートボタンのクリックイベント ---
+startButton.addEventListener('click', () => {
+    const de = document.documentElement;
+
+    // A. フルスクリーン化
+    if (de.requestFullscreen) {
+        de.requestFullscreen().catch(err => console.log("Fullscreen ignored"));
+    } else if (de.webkitRequestFullscreen) {
+        de.webkitRequestFullscreen();
+    }
+
+    // B. 方向ロック
+    if (screen.orientation && screen.orientation.lock) {
+        screen.orientation.lock('landscape').catch(err => {
+            console.log("方向ロックは非対応デバイスです");
+        });
+    }
+
+    // C. タイトル画面を隠す
+    titleScreen.style.display = 'none';
+    
+    // D. タッチUIの表示確認と実行
+    const isTouchEnabled = localStorage.getItem('tankGame_touchEnabled') === 'true';
+    console.log("DEBUG: STARTボタン押下。現在のタッチ設定:", isTouchEnabled);
+    if (isTouchEnabled) {
+        if (typeof initAllTouchButtons === 'function') {
+            initAllTouchButtons();
+        }
+    }
+    
+    // E. ゲーム開始
+    isPaused = false; 
+    gameState = 'PLAYING'; // 状態を更新
+    console.log("Game Start sequence completed");
+});
+
+
+
+window.updateCustomTank = (v) => {
+    selectedPlayer = v;
+    
+    const t1 = document.getElementById('tab-p1');
+    const t2 = document.getElementById('tab-p2');
+    // IDを CSSに合わせて修正
+    const previewContainer = document.getElementById('tank-display-container');
+    
+    if (v === 'p1') {
+        t1.classList.add('active-p1');
+        t2.classList.remove('active-p2');
+        // 1P選択時：青〜緑の深いグラデーション
+        previewContainer.style.background = "linear-gradient(135deg, #001a33 0%, #004d40 100%)";
+    } else {
+        t1.classList.remove('active-p1');
+        t2.classList.add('active-p2');
+        // 2P/CPU選択時：赤〜オレンジの深いグラデーション
+        previewContainer.style.background = "linear-gradient(135deg, #1a0000 0%, #4a0e0e 50%, #880e4f 100%)";
+    }
+
+    // プレビュー戦車の更新
+    cScene.remove(cTank);
+    cTank = createTankModel(v === 'p1' ? 0x00d2ff : 0xff2200);
+    cScene.add(cTank);
+
+    document.getElementById('display-player-name').innerText = v === 'p1' ? 'PLAYER 1' : 'PLAYER 2';
+    renderSlots();
+};
+        window.openSkillPopup = (idx) => {
+            currentSlotIdx = idx; tempSelectedSkill = playerSkills[selectedPlayer][idx];
+            const type = idx < 2 ? 'status' : 'action';
+            const list = document.getElementById('card-list'); list.innerHTML = '';
+            SKILL_DATA[type].forEach(s => {
+                const card = document.createElement('div');
+                card.className = `skill-card ${tempSelectedSkill===s.id?'selected':''}`;
+                card.innerHTML = `<b>${s.name}</b><br><small>${s.desc}</small>`;
+                card.onclick = () => { document.querySelectorAll('.skill-card').forEach(c=>c.classList.remove('selected')); card.classList.add('selected'); tempSelectedSkill=s.id; };
+                list.appendChild(card);
+            });
+            document.getElementById('skill-popup').style.display='flex';
+        };
+        window.confirmSkill = () => { playerSkills[selectedPlayer][currentSlotIdx] = tempSelectedSkill; document.getElementById('skill-popup').style.display='none'; renderSlots();saveGameSettings(); };
+        const renderSlots = () => {
+            const con = document.getElementById('skill-slots-container'); con.innerHTML = '';
+            playerSkills[selectedPlayer].forEach((s, i) => {
+                const div = document.createElement('div'); div.className = `skill-slot ${s?'has-skill':''}`;
+                div.innerHTML = `<div class="slot-value">${s||'+'}</div><div class="slot-label">${i<2?'STAT':'ACTION'}</div>`;
+                div.onclick = () => window.openSkillPopup(i); con.appendChild(div);
+            });
+        };
+        renderSlots();
+
+        window.addEventListener('resize', () => {
+            const w = window.innerWidth;
+            const h = window.innerHeight;
+            renderer.setSize(w, h);
+            cam1.aspect = (w / 2) / h; cam1.updateProjectionMatrix();
+            cam2.aspect = (w / 2) / h; cam2.updateProjectionMatrix();
+            cRenderer.setSize(cWrapper.clientWidth, cWrapper.clientHeight);
+        });
+
+window.togglePause = () => {
+    if (gameState !== 'BATTLE' || isStarting) return;
+    isPaused = !isPaused;
+    document.getElementById('pause-screen').style.display = isPaused ? 'flex' : 'none';
+    
+    // ポーズ中は隠し、再開したら表示する
+    const isTouchEnabled = localStorage.getItem('tankGame_touchEnabled') === 'true';
+    if (isTouchEnabled) {
+        showTouchUI(!isPaused); 
+    }
+};
+        window.resetBattle = () => {
+            clearInterval(timerInterval);
+            p1Score = 0; p2Score = 0;
+            [p1, p2].forEach(p => { p.ammo = p.maxAmmo; p.isAlive = true; p.actionCool = 0; p.armorCount = p.maxArmor; p.shield.visible = false; if(!scene.children.includes(p.mesh)) scene.add(p.mesh); resetPlayerPos(p); });
+            bullets.forEach(b => scene.remove(b)); bullets.length = 0;
+            smokeParticles.forEach(s => scene.remove(s)); smokeParticles.length = 0;
+            decoys.forEach(d => scene.remove(d)); decoys.length = 0;
+            mines.forEach(m => scene.remove(m)); mines.length = 0;
+            tempWalls.forEach(w => scene.remove(w)); tempWalls.length = 0;
+            isPaused = false; document.getElementById('pause-screen').style.display = 'none'; updateUI();
+            showTouchUI(false); // ★バトルをリセットするので隠す
+        };
+        window.goToCustom = () => { resetBattle(); gameState = 'CUSTOM'; document.getElementById('custom-screen').style.display = 'flex'; document.getElementById('game-ui').style.display = 'none'; document.getElementById('pause-trigger').style.display = 'none'; };
+// スキルをプレイヤーのステータスに反映する共通関数
+window.applySkillsToPlayer = (p, skills) => {
+    if (!skills) return;
+
+    // デフォルト値にリセット
+    p.moveSpeed = 0.20; 
+    p.backSpeedMult = 0.7; 
+    p.turnSpeed = 0.03; 
+    p.bulletSpeed = 0.7; 
+    p.bulletLife = 100; 
+    p.bulletSize = 0.3; 
+    p.bulletCount = 1; 
+    p.reloadTime = 2000; 
+    p.maxAmmo = 5; 
+    p.maxArmor = 0; 
+    p.actionType = null;
+//アクションスキルステータスいろいろ
+    // スキル配列をループして適用
+    skills.forEach((s, i) => {
+        if(s === 'Speed') { p.moveSpeed += 0.05; p.turnSpeed += 0.08; }
+        if(s === 'Bullet') { p.bulletSpeed += 1.2; p.bulletLife += 50; }
+        if(s === 'AmmoUp') p.maxAmmo += 1;
+        if(s === 'Armor') p.maxArmor += 1;
+        if(s === 'Aim') p.bulletSize += 0.35;
+        if(s === 'Safety') p.backSpeedMult += 0.7;
+        if(s === 'Muzzle') p.bulletCount += 1;
+        if(s === 'FastLoad') p.reloadTime -= 200;
+        if(s === 'LimitBreak') {
+            p.moveSpeed *= 1.1; 
+            p.turnSpeed *= 1.1; 
+            p.bulletSpeed *= 1.1; 
+            p.maxAmmo += 1; 
+            p.reloadTime *= 0.9;
+        }
+        if(i === 2) p.actionType = s; // 3つ目はアクションスキル
+    });
+
+    // 計算後の値を現在のステータスにセット
+    p.ammo = p.maxAmmo; 
+    p.armorCount = p.maxArmor; 
+    p.actionCool = 0;
+    p.actionMax = (p.actionType === 'Wall') ? 450 : (p.actionType === 'Smoke') ? 450 : (p.actionType === 'Turn') ? 50 :(p.actionType === 'Laser') ? 1800 :(p.actionType === 'LimitBreak') ? 1000 : 300;
+};
+window.startGame = () => {
+    document.getElementById('custom-screen').style.display = 'none';
+    document.getElementById('mode-select-screen').style.display = 'none';
+    
+    winTarget = parseInt(document.getElementById('win-condition').value);
+    
+    // --- キー設定の同期修正 ---
+    const finalKeys = window.getGameKeyConfig(isCPUMode, window.configKeysP1);
+    
+    if (window.isOnlineMode) {
+        // オンライン：自分側のキャラに、自分の1P操作キーを割り当てる
+        if (window.isHost) {
+            configKeysP1 = finalKeys.p1;
+            // configKeysP2 は通信で動くため触らない（またはデフォルトのまま）
+        } else {
+            configKeysP2 = finalKeys.p1;
+            // configKeysP1 は通信で動くため触らない
+        }
+    } else {
+        // オフライン：通常の割り当て
+        configKeysP1 = finalKeys.p1;
+        configKeysP2 = finalKeys.p2;
+    }
+
+    buildStage();
+
+    // 制限時間の設定
+    totalTime = parseInt(document.getElementById('time-limit').value);
+    timeLeft = totalTime;
+    updateTimerDisplay();
+
+    // --- スキル適用の同期修正 ---
+    [p1, p2].forEach(p => {
+        let skills = [];
+
+        if (window.isOnlineMode) {
+            // オンライン時：multiplayer.js が受信した変数 (playerSkills) を最優先
+            // 受信に失敗していた場合の予備として localStorage を見る
+            skills = (window.playerSkills && window.playerSkills[p.id]) ? window.playerSkills[p.id] : [];
+            
+            // もし変数が空（nullなど）なら、自分のストレージから取得
+            if (!skills || skills.length === 0 || skills[0] === null) {
+                const data = localStorage.getItem('tank_battle_settings');
+                if (data) {
+                    const config = JSON.parse(data);
+                    skills = (p === p1) ? config.p1Skills : config.p2Skills;
+                }
+            }
+        } else {
+            // オフライン時：常に自分の localStorage から取得
+            const data = localStorage.getItem('tank_battle_settings');
+            if (data) {
+                const config = JSON.parse(data);
+                skills = (p === p1) ? config.p1Skills : config.p2Skills;
+            }
+        }
+
+        console.log(`[StartGame] Applying skills to ${p.id}:`, skills);
+        window.applySkillsToPlayer(p, skills);
+        resetPlayerPos(p);
+    });
+
+    p2.isCPUMode = isCPUMode; 
+    
+    const w = window.innerWidth, h = window.innerHeight;
+    cam1.aspect = (w / 2) / h; cam1.updateProjectionMatrix();
+    cam2.aspect = (w / 2) / h; cam2.updateProjectionMatrix();
+
+    gameState = 'BATTLE'; isPaused = true; isStarting = true;
+    document.getElementById('game-ui').style.display = 'block';
+
+    // オンラインならポーズボタンを隠す
+    if (window.isOnlineMode) {
+        document.getElementById('pause-trigger').style.display = 'none';
+    } else {
+        document.getElementById('pause-trigger').style.display = 'block';
+    }
+    
+    updateUI();
+
+    const overlay = document.getElementById('ready-go-overlay');
+    overlay.style.display = 'block'; overlay.innerText = 'READY'; overlay.style.color = 'var(--neon-orange)';
+    
+    setTimeout(() => {
+        overlay.innerText = 'GO!'; overlay.style.color = 'var(--neon-green)';
+        isPaused = false; isStarting = false;     
+        
+        const isTouchEnabled = localStorage.getItem('tankGame_touchEnabled') === 'true';
+        if (isTouchEnabled) {
+            showTouchUI(true);
+        }        
+        startTimer();                
+        setTimeout(() => { overlay.style.display = 'none'; }, 800);
+    }, 1200);
+};
+
+window.addEventListener('keydown', e => {
+    // --- 追加：キー設定中の処理（最優先） ---
+    if (isConfiguring) {
+        configKeysP1[isConfiguring] = e.code;
+        document.getElementById(`key-${isConfiguring}`).innerText = e.code.replace('Key', '');
+        document.getElementById(`key-${isConfiguring}`).classList.remove('waiting');
+        isConfiguring = null;
+        e.preventDefault();
+        return;
+    }
+
+    // ブラウザの既定動作を止める判定（設定したキーも対象に含める）
+    const customKeys = [configKeysP1.up, configKeysP1.down, configKeysP1.left, configKeysP1.right];
+    const gameKeys = [...customKeys, 'KeyQ', 'ShiftLeft', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Enter'];
+    if (gameKeys.includes(e.code) || e.ctrlKey || e.metaKey) {
+        if (e.code !== 'Space') e.preventDefault();
+    }
+
+    if (e.code === 'Space') { togglePause(); return; }
+
+    if (gameState === 'BATTLE' && !isPaused) {
+    if (keys[configKeysP1.shot])  shoot(p1);
+    
+       if (keys[configKeysP1.skill]) triggerActionStart(p1);
+        if (!isCPUMode) { 
+            if(e.code === 'Enter') shoot(p2);
+            if(e.code === 'Slash') triggerActionStart(p2);
+            keys[e.code] = true; 
+        } else {
+            // CPUモードでも、1Pの操作（設定されたキー）は受け付ける
+            if([...customKeys, 'KeyQ', 'ShiftLeft'].includes(e.code)) {
+                keys[e.code] = true;
+            }
+        }
+    }
+}, { passive: false }); // preventDefaultを確実に動作させるためのオプション
+window.addEventListener('keyup', e => keys[e.code] = false);
+window.triggerActionStart = triggerActionStart;
+window.isOnlineMode = false; // 初期値
+       function triggerActionStart(p, force = false) {
+    // 自分で操作している時はクールタイムをチェックするが、
+    // 相手からデータが届いた時(force=true)はチェックをスルーする
+    if (!p.actionType || (!force && p.actionCool > 0) || !p.isAlive) return;
+
+    // --- オンライン送信処理 ---
+    if (window.isOnlineMode && !force) { // 自分が発動した時だけ送信（受信時は送らない）
+        const isMyP1 = (window.isHost === true && p.id === 'p1');
+        const isMyP2 = (window.isHost === false && p.id === 'p2');
+        if (isMyP1 || isMyP2) {
+            if (window.conn && window.conn.open) {
+                window.conn.send({
+                    type: 'USE_SKILL',
+                    skillType: p.actionType,
+                    shooterId: p.id
+                });
+            }
+        }
+    }
+    // ------------------------------
+    const enemy = (p === p1) ? p2 : p1;
+    const toTarget = new THREE.Vector3().subVectors(enemy.mesh.position, p.mesh.position);
+            const forward = new THREE.Vector3(0,0,1).applyQuaternion(p.mesh.quaternion);
+           if(p.actionType === 'Teleport') {
+    const oldPos = p.mesh.position.clone();
+    // 1. いったん前方に10進める
+    p.mesh.position.addScaledVector(forward, 10);
+
+    // ★追加：外壁を突き抜けないように座標を制限する (ステージが±25の範囲の場合)
+    // 境界の数値（23.5など）は壁の厚みに合わせて微調整してください
+    const limit = 23.5; 
+    p.mesh.position.x = Math.max(-limit, Math.min(limit, p.mesh.position.x));
+    p.mesh.position.z = Math.max(-limit, Math.min(limit, p.mesh.position.z));
+
+    // 2. 内壁との衝突判定（既存の処理）
+    const b3 = new THREE.Box3().setFromObject(p.mesh);
+    let hit = false;
+    for(let w of [...walls, ...tempWalls]) {
+        if(b3.intersectsBox(w.userData.box)) hit = true;
+    }
+    
+    // 壁の中にめり込むなら元に戻す
+    if(hit) p.mesh.position.copy(oldPos);
+    p.actionCool = p.actionMax;
+} else if(p.actionType === 'Mine') {
+    const myMines = mines.filter(m => m.userData.owner === p);
+    if(myMines.length >= 3) { 
+        const oldest = myMines[0]; 
+        scene.remove(oldest); 
+        mines.splice(mines.indexOf(oldest), 1); 
+    }
+    
+    // 地面のベースカラーに近い色（例: #222222）かつ、透明度を高く設定
+    const mineGeo = new THREE.CylinderGeometry(0.8, 0.8, 0.15, 16);
+    const mineMat = new THREE.MeshStandardMaterial({
+        color: 0x222222, // 地面に近い色
+        transparent: true,
+        opacity: 0.3,    // 普段はかなり薄くする
+        emissive: p.color, // 発光色は設置者の色
+        emissiveIntensity: 0 // 最初は光らせない
+    });
+    
+    const mine = new THREE.Mesh(mineGeo, mineMat);
+    mine.position.copy(p.mesh.position);
+    mine.position.y = 0.05; // 地面に埋め気味にする
+    mine.userData = { owner: p, time: 0 }; // 時間管理用のプロパティを追加
+    
+    scene.add(mine);
+    mines.push(mine);
+    p.actionCool = p.actionMax;
+} else if(p.actionType === 'Turn') { p.mesh.rotation.y += Math.PI; p.actionCool = p.actionMax; }
+            else if (p.actionType === 'Wall') {
+    const forward = new THREE.Vector3(0,0,1).applyQuaternion(p.mesh.quaternion);
+    const pos = p.mesh.position.clone().add(forward.multiplyScalar(4));
+
+    // 【修正箇所】戦車の向き（角度）を計算
+    const angle = Math.abs(p.mesh.rotation.y % Math.PI);
+    
+    // 角度が 45度〜135度 の間（横を向いている時）は縦長の壁、それ以外は横長の壁にする
+    if (angle > Math.PI / 4 && angle < 3 * Math.PI / 4) {
+        addWall(pos.x, pos.z, 1, 6, true); // 縦長
+    } else {
+        addWall(pos.x, pos.z, 6, 1, true); // 横長
+    }
+    
+    p.actionCool = p.actionMax; }
+            else if(p.actionType === 'Decoy') {
+    const myDecoys = decoys.filter(d => d.userData.owner === p);
+    if(myDecoys.length >= 2) { 
+        const oldest = myDecoys[0]; 
+        scene.remove(oldest); 
+        decoys.splice(decoys.indexOf(oldest), 1); 
+    }
+    const decoy = createTankModel(p.color);
+    decoy.position.copy(p.mesh.position);
+    decoy.rotation.copy(p.mesh.rotation);
+    decoy.userData = { owner: p, isDecoy: true };
+    scene.add(decoy);
+    decoys.push(decoy);
+    p.actionCool = p.actionMax;
+}
+else if(p.actionType === 'Laser') {
+                // 1. レーザーの見た目（ビーム）を作成
+                const laserGeo = new THREE.CylinderGeometry(0.3, 0.3, 100, 16);
+                const laserMat = new THREE.MeshBasicMaterial({ 
+                    color: (p === p1) ? 0x00d2ff : 0xff2200, 
+                    transparent: true, 
+                    opacity: 0.9 
+                });
+                const laser = new THREE.Mesh(laserGeo, laserMat);
+                
+                // 2. 向きと位置の設定（正面方向へ）
+                laser.quaternion.copy(p.mesh.quaternion);
+                laser.rotateX(Math.PI / 2); // シリンダーを横倒しにする
+                
+                const beamDir = new THREE.Vector3(0, 0, 1).applyQuaternion(p.mesh.quaternion);
+                const beamPos = p.mesh.position.clone().add(beamDir.clone().multiplyScalar(50));
+                laser.position.copy(beamPos);
+                laser.position.y = 1.2;
+                
+                scene.add(laser);
+
+                // 3. ヒット判定（壁を無視して敵だけを狙う）
+                const ray = new THREE.Raycaster(p.mesh.position, beamDir);
+                const enemy = (p === p1) ? p2 : p1;
+                
+                // 敵のメッシュのみを判定対象にする（これで壁を貫通する）
+                const hitItems = ray.intersectObject(enemy.mesh, true);
+                
+                if (hitItems.length > 0) {
+                    playerHit(enemy, p);
+                }
+
+                // 4. 演出：0.15秒後にレーザーを消去
+                setTimeout(() => {
+                    scene.remove(laser);
+                }, 150);
+
+                // クールタイム設定（30秒 = 1800フレーム。actionMaxが1800に設定されている前提）
+                p.actionCool = p.actionMax; 
+            } 
+            else if(p.actionType === 'Smoke') { shootSmokePod(p); p.actionCool = p.actionMax; }
+            else if(p.actionType === 'LimitBreak') {
+    p.isLimitBreaking = true;
+    p.actionCool = p.actionMax; // ゲージ消費
+
+    // エフェクト：白く発光
+    p.mesh.children.forEach(c => {
+        if(c.material) {
+            c.material.emissive = new THREE.Color(0xffffff); // 白色の発光
+            c.material.emissiveIntensity = 0.5;
+        }
+    });
+
+    // 5秒後に強化終了
+    setTimeout(() => {
+        p.isLimitBreaking = false;
+        p.mesh.children.forEach(c => {
+            if(c.material) c.material.emissive = new THREE.Color(0x000000);
+        });
+    }, 5000);
+}
+            updateUI();
+        }
+
+       function createBullet(p, angleOffset = 0) {
+    if(p.ammo <= 0) return;
+    // 色を黄色で統一
+    const b = new THREE.Mesh(new THREE.SphereGeometry(p.bulletSize, 8, 8), new THREE.MeshBasicMaterial({color: 0xffff00}));
+    b.position.copy(p.mesh.position); b.position.y = 1.4;
+    const rot = p.mesh.quaternion.clone(); 
+    const angleQ = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), angleOffset); 
+    rot.multiply(angleQ);
+    const velocity = new THREE.Vector3(0, 0, 1).applyQuaternion(rot).multiplyScalar(p.bulletSpeed);
+    
+    // bounceCount を標準で 1 に設定
+    b.userData = { owner: p, life: p.bulletLife, vel: velocity, bounceCount: 1, isMortar: false, radius: p.bulletSize };
+    scene.add(b); bullets.push(b); p.ammo--;
+}
+
+function shoot(p) {
+    console.log("shoot関数が呼ばれました。操作対象のID:", p.id); // これを追加
+    // ★ 修正：反動中（isRecoiling）であれば return して射撃を防ぐ
+    if (!p.isAlive || p.ammo <= 0 || p.isReloading) return;
+
+    if (window.TankRecoil && window.TankRecoil.isRecoiling(p.id)) {
+        return; // 反動アニメーションが終わるまで打てない
+    }
+    // --- 【追加】オンライン送信処理 ---
+    // --- 【修正版】送信判定 ---
+    if (window.isOnlineMode) {
+        // .trim() を使って空白を除去し、確実に比較します
+        const currentId = p.id.trim();
+        const isMyP1 = (window.isHost === true && currentId === 'p1');
+        const isMyP2 = (window.isHost === false && currentId === 'p2');
+        
+        console.log("送信チェック:", { isMyP1, isMyP2, isHost: window.isHost, id: currentId });
+
+        if (isMyP1 || isMyP2) {
+            // conn が multiplayer.js で定義されているグローバル変数であることを確認
+            if (window.conn && window.conn.open) {
+                console.log("★SHOOTデータを送信します！");
+                window.conn.send({
+                    type: 'SHOOT',
+                    shooterId: currentId,
+                    isLimitBreaking: p.isLimitBreaking || false
+                });
+            } else {
+                console.warn("送信失敗: 接続(conn)が有効ではありません");
+            }
+        }
+    }
+    // -------------------------
+    // --- 射撃処理 ---
+    let originalBS = p.bulletSpeed;
+    let originalRT = p.reloadTime;
+
+    if(p.isLimitBreaking) {
+        p.bulletSpeed *= (1.3 / 1.1);
+        p.reloadTime *= (0.75 / 0.9);
+    }
+
+    if (p.bulletCount === 1) createBullet(p, 0);
+    else {
+        for(let i=0; i<p.bulletCount; i++){
+            createBullet(p, (i - (p.bulletCount-1)/2) * 0.2);
+        }
+    }
+
+    // 反動開始
+    if (window.TankRecoil) {
+        window.TankRecoil.fire(p.id);
+    }
+   
+    p.bulletSpeed = originalBS;
+    p.reloadTime = originalRT;
+    updateUI();
+    checkReload(p);
+}
+window.shoot = shoot;
+window.shootSmokePod = shootSmokePod; // スキルも使うなら
+
+function shootSmokePod(p) {
+            const b = new THREE.Mesh(new THREE.SphereGeometry(0.4, 8, 8), new THREE.MeshBasicMaterial({color: 0xcccccc}));
+            b.position.copy(p.mesh.position); b.position.y = 1.4;
+            const velocity = new THREE.Vector3(0, 0, 1).applyQuaternion(p.mesh.quaternion).multiplyScalar(0.5);
+            b.userData = { owner: p, isSmokePod: true, life: 100, vel: velocity, radius: 0.4 };
+            scene.add(b); bullets.push(b);
+        }
+ 
+function createSmokeScreen(pos, owner) {
+    const domeGeo = new THREE.SphereGeometry(8, 32, 32);
+    const domeMat = new THREE.MeshStandardMaterial({
+        color: 0x666666, // 少し明るめにすると煙っぽくなります
+        transparent: true, // 透ける設定を有効にする
+        opacity: 0.8,      // 初期値を少し下げておくと自然です
+        side: THREE.DoubleSide,
+        depthWrite: false
+    });
+
+    const dome = new THREE.Mesh(domeGeo, domeMat);
+    dome.position.copy(pos);
+    dome.position.y = 1;
+
+    const id = (owner === p1) ? 1 : 2;
+    
+    dome.userData = {
+        ownerId: id, 
+        isDome: true,
+        life: 600,
+        maxLife: 600
+    };
+
+    scene.add(dome);
+    smokeParticles.push(dome);
+}
+        const explosionParticles = [];
+
+// 爆発エフェクトを生成する関数
+function createExplosion(pos, color) {
+    const particleCount = 30;
+    for (let i = 0; i < particleCount; i++) {
+        // 火花と破片の混ざったようなマテリアル
+        const p = new THREE.Mesh(
+            new THREE.BoxGeometry(0.3, 0.3, 0.3),
+            new THREE.MeshBasicMaterial({ color: i % 2 === 0 ? 0xffaa00 : color })
+        );
+        p.position.copy(pos);
+        
+        // 四方八方に飛び散る速度
+        const velocity = new THREE.Vector3(
+            (Math.random() - 0.5) * 0.5,
+            Math.random() * 0.6,
+            (Math.random() - 0.5) * 0.5
+        );
+        
+        p.userData = { vel: velocity, life: 60, gravity: 0.015 };
+        scene.add(p);
+        explosionParticles.push(p);
+    }
+}
+// --- 450行目あたり（爆発関数のあと）に貼り付け ---
+function startTimer() {
+    if(timerInterval) clearInterval(timerInterval);
+    // 「制限なし」が選ばれた場合
+    if(totalTime > 9000) {
+        document.getElementById('game-timer').innerText = "∞";
+        return;
+    }
+    
+    timerInterval = setInterval(() => {
+        if(!isPaused && gameState === 'BATTLE') {
+            timeLeft--;
+            updateTimerDisplay();
+            
+            if(timeLeft <= 0) {
+                endByTimeUp();
+            }
+        }
+    }, 1000);
+}
+
+function updateTimerDisplay() {
+    const mins = Math.floor(timeLeft / 60);
+    const secs = timeLeft % 60;
+    document.getElementById('game-timer').innerText = 
+        `${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
+}
+
+function endByTimeUp() {
+    clearInterval(timerInterval);
+    gameState = 'RESULT';
+    document.getElementById('game-ui').style.display = 'none';
+    document.getElementById('result-screen').style.display = 'flex';
+    document.getElementById('winner-msg').innerText = "TIME UP - DRAW";
+    document.getElementById('winner-msg').style.color = "var(--neon-orange)";
+    showTouchUI(false);
+}
+
+        function checkReload(p) { if (p.ammo <= 0 && !p.isReloading) { p.isReloading = true; setTimeout(() => { if (!isPaused) { p.ammo = p.maxAmmo; p.isReloading = false; updateUI(); } }, p.reloadTime); } }
+
+        function updateUI() {
+            document.getElementById('score-p1-val').innerText = p1Score; document.getElementById('score-p2-val').innerText = p2Score;
+            document.getElementById('ammo-p1-val').innerText = p1.isReloading ? "..." : (p1.ammo < 0 ? 0 : p1.ammo);
+            document.getElementById('ammo-p2-val').innerText = p2.isReloading ? "..." : (p2.ammo < 0 ? 0 : p2.ammo);
+            [p1, p2].forEach(p => {
+                const g = document.getElementById(`gauge-${p.id}`);
+                if(!p.actionType || p.actionType === 'Bounce') { g.parentElement.style.opacity = 0; return; }
+                g.parentElement.style.opacity = 1;
+                let progress = (p.actionType === 'Jet') ? (1 - p.actionCool / p.actionMax) * 100 : (p.actionCool > 0 ? (1 - p.actionCool / p.actionMax) * 100 : 100);
+                g.style.width = `${progress}%`;
+                g.style.background = (p.actionType === 'Jet' && p.actionCool >= p.actionMax) ? 'var(--neon-red)' : (progress < 100 ? 'var(--neon-orange)' : 'var(--neon-green)');
+            });
+        }
+
+   function playerHit(target, attacker) {
+    if(!target.isAlive || target.isInvincible) return;
+    
+    // スコア計算
+    const isFinishBlow = ((attacker === p1 ? p1Score : p2Score) === winTarget - 1);
+
+    if (isFinishBlow && target.armorCount > 0) {
+        target.armorCount--; 
+        target.isInvincible = true; 
+        setTimeout(() => { target.isInvincible = false; }, 500);
+    } 
+    else {
+        // 既存の爆発エフェクトを呼び出す
+        createExplosion(target.mesh.position, target.color);
+        
+        target.isAlive = false; 
+        scene.remove(target.mesh);
+        if(attacker===p1) p1Score++; else p2Score++; 
+        updateUI();
+        
+        // --- 演出開始判定 ---
+        if(p1Score >= winTarget || p2Score >= winTarget) {
+            clearInterval(timerInterval);
+            
+            // フィニッシュ演出の実行
+            triggerFinishSequence(attacker);
+        } 
+        else { 
+            setTimeout(()=>{ if(!isPaused) { target.isAlive=true; resetPlayerPos(target); scene.add(target.mesh); } }, 2000); 
+        }
+    }
+}
+
+// 関数の外にステート保持用の変数を追加
+let frameCount = 0; 
+let lastCPUShotTime = 0;
+let cpuEvadeTimer = 0;
+let cpuEvadeDir = 1; 
+let cpuLastAngleDiff = 0; // 追加：最新の角度差を保持
+let cpuHasClearShot = false; // 追加：射撃可能フラグを保持
+let cpuTargetDistance = 0; // 追加：距離を保持
+
+function updateCPU() {
+    if (!p2.isAlive || !p1.isAlive || isPaused) return;
+
+    const level = window.cpuLevel || 5;
+    const thinkInterval = Math.max(1, Math.floor(16 - (level * 1.6))); 
+
+    // --- 1. 判断フェーズ（thinkIntervalごとに「考える」） ---
+    if (frameCount % thinkInterval === 0) {
+        const toTarget = new THREE.Vector3().subVectors(p1.mesh.position, p2.mesh.position);
+        cpuTargetDistance = toTarget.length();
+        
+        // 角度計算
+        const angleToTarget = Math.atan2(toTarget.x, toTarget.z);
+        let diff = angleToTarget - p2.mesh.rotation.y;
+        while (diff > Math.PI) diff -= Math.PI * 2;
+        while (diff < -Math.PI) diff += Math.PI * 2;
+        cpuLastAngleDiff = diff;
+
+        // 射線判定（重いのでここで行う）
+        const raycaster = new THREE.Raycaster(p2.mesh.position.clone().add(new THREE.Vector3(0,0.5,0)), toTarget.clone().normalize());
+        const intersects = raycaster.intersectObjects([...walls, ...tempWalls]);
+        cpuHasClearShot = !(intersects.length > 0 && intersects[0].distance < cpuTargetDistance);
+    }
+
+    // --- 2. 実行フェーズ（毎フレーム「動かす」ので滑らか！） ---
+    let cpuMS = p2.moveSpeed;
+    let cpuTS = p2.turnSpeed;
+    if (p2.isLimitBreaking) {
+        cpuMS *= (1.3 / 1.1);
+        cpuTS *= (1.3 / 1.1);
+    }
+
+    // 障害物検知（ここは安全のため毎フレーム）
+    const moveDir = new THREE.Vector3(0, 0, 1).applyQuaternion(p2.mesh.quaternion);
+    const wallSensor = new THREE.Raycaster(p2.mesh.position.clone().add(new THREE.Vector3(0,0.5,0)), moveDir);
+    const wallDist = wallSensor.intersectObjects([...walls, ...tempWalls]);
+
+    if (wallDist.length > 0 && wallDist[0].distance < 5) {
+        if (cpuEvadeTimer <= 0) {
+            cpuEvadeTimer = 30;
+            cpuEvadeDir = Math.random() > 0.5 ? 1 : -1;
+        }
+    }
+
+    if (cpuEvadeTimer > 0) {
+        p2.mesh.rotation.y += cpuTS * 1.2 * cpuEvadeDir;
+        p2.mesh.translateZ(cpuMS * 0.8);
+        cpuEvadeTimer--; 
+    } else {
+        // 前回の判断で決まった角度差に向かって滑らかに旋回
+        if (Math.abs(cpuLastAngleDiff) > 0.15) {
+            p2.mesh.rotation.y += Math.sign(cpuLastAngleDiff) * cpuTS;
+        }
+        // 前回の判断で決まった距離に基づいて滑らかに移動
+        if (cpuTargetDistance > 12) {
+            p2.mesh.translateZ(cpuMS);
+        } else if (cpuTargetDistance < 7) {
+            p2.mesh.translateZ(-cpuMS);
+        }
+    }
+
+    // 射撃実行（射線が通っている時のみ）
+    if (cpuHasClearShot) {
+        // 角度微調整（滑らかに）
+        if (Math.abs(cpuLastAngleDiff) > 0.05) { 
+            p2.mesh.rotation.y += Math.sign(cpuLastAngleDiff) * cpuTS * 0.5;
+        }
+
+        const now = Date.now();
+        if (now - (p2.lastShotTime || 0) > 600 && p2.ammo > 0 && !p2.isReloading) {
+            const originalRotation = p2.mesh.rotation.y;
+            const errorRange = 1 - (level * 0.11);
+            const aimError = (Math.random() - 0.5) * errorRange;
+            
+            p2.mesh.rotation.y += aimError;
+            shoot(p2);
+            p2.mesh.rotation.y = originalRotation;
+            p2.lastShotTime = now;
+        }
+    }
+
+    // スキル使用判断（ここも滑らかに毎フレームチェック）
+    if (p2.actionType && p2.actionCool <= 0) {
+        let shouldPower = false;
+        // thinkIntervalごとに決めたcpuHasClearShot等を使って判定
+        switch (p2.actionType) {
+            case 'Laser': if (cpuHasClearShot && Math.abs(cpuLastAngleDiff) < 0.3) shouldPower = true; break;
+            case 'Mine': if (cpuTargetDistance < 8) shouldPower = true; break;
+            case 'Wall': if (cpuHasClearShot && cpuTargetDistance < 15) shouldPower = true; break;
+            case 'Teleport': if (cpuTargetDistance < 5) shouldPower = true; break;
+            case 'Jet': if (cpuTargetDistance > 20) shouldPower = true; break;
+            case 'Turn': if (Math.abs(cpuLastAngleDiff) > Math.PI * 0.5) shouldPower = true; break;
+            case 'Decoy': if (Math.random() < 0.002) shouldPower = true; break; // 確率を調整
+            case 'LimitBreak': if (cpuTargetDistance < 20 && cpuHasClearShot) shouldPower = true; break;
+        }
+        if (shouldPower) triggerActionStart(p2);
+    }
+}
+
+// 新しく追加する演出関数
+function triggerFinishSequence(winner) {
+            // --- 変更点1: 爆発が半分進むまで「0.2秒」だけ待つ ---
+            setTimeout(() => {
+                // ここからスロー（一時停止）開始
+                isPaused = true; 
+
+                // 2. 視覚エフェクトの表示
+                document.getElementById('impact-overlay').classList.add('finish-impact');
+                document.getElementById('speed-lines').style.opacity = '1';
+                
+                const ui = document.getElementById('finish-ui');
+                ui.style.opacity = '1';
+                ui.style.transform = 'translate(-50%, -50%) scale(1)';
+
+                // 3. 数秒後にリザルト画面へ
+                setTimeout(() => {
+                    document.getElementById('impact-overlay').classList.remove('finish-impact');
+                    document.getElementById('speed-lines').style.opacity = '0';
+                    ui.style.opacity = '0';
+
+                    gameState = 'RESULT'; 
+                    document.getElementById('game-ui').style.display = 'none'; 
+                    document.getElementById('result-screen').style.display = 'flex'; 
+                    document.getElementById('winner-msg').innerText = p1Score >= winTarget ? "PLAYER 1 WIN" : "PLAYER 2 WIN"; 
+                    document.getElementById('winner-msg').style.color = p1Score >= winTarget ? "var(--neon-blue)" : "var(--neon-red)";
+                    showTouchUI(false);
+                }, 2500);
+
+            }, 200); // ← この「200」が爆発の進み具合です。もっと進ませたいなら300にしてください。
+        }
+
+    // カメラのチカチカを抑え、壁を透かさない改良版
+function updateCamera(cam, player) {
+    if (!player) return;
+
+    // 1. 理想的な位置（遠い視点）
+    const idealOffset = new THREE.Vector3(0, 4, -10).applyQuaternion(player.mesh.quaternion);
+    const rayStart = player.mesh.position.clone().add(new THREE.Vector3(0, 1.2, 0));
+    const rayDirection = idealOffset.clone().normalize();
+    
+    // 2. 壁との判定（少し長めに判定して余裕を持たせる）
+    const raycaster = new THREE.Raycaster(rayStart, rayDirection, 0, 11);
+    const intersects = raycaster.intersectObjects([...walls, ...tempWalls]);
+
+    let finalDistance = 10; // デフォルトの距離
+
+    if (intersects.length > 0) {
+        // 壁がある場合、壁の「0.5」手前までカメラを寄せる
+        finalDistance = Math.max(0.5, intersects[0].distance - 0.5);
+    }
+
+    // 3. カメラ位置の決定
+    const finalOffset = rayDirection.multiplyScalar(finalDistance);
+    const targetPos = rayStart.clone().add(finalOffset);
+    
+    // 滑らかに追従（チカチカ防止）
+    cam.position.lerp(targetPos, 0.3);
+
+    // ★【ここがポイント】カメラが近すぎるとき、自機を半透明にする
+    // 距離が 3 以下のとき、タンクの透明度を下げる
+    if (finalDistance < 3) {
+        player.mesh.traverse(child => {
+            if (child.isMesh) {
+                child.material.transparent = true;
+                child.material.opacity = 0.3; // 半透明
+            }
+        });
+    } else {
+        player.mesh.traverse(child => {
+            if (child.isMesh) {
+                child.material.opacity = 1.0; // 通常
+            }
+        });
+    }
+
+    // 4. 注視点（少し前を見る）
+    const lookAtPos = player.mesh.position.clone().add(
+        new THREE.Vector3(0, 1, 5).applyQuaternion(player.mesh.quaternion)
+    );
+    cam.lookAt(lookAtPos);
+}
+
+function setTankOpacity(player, opacity) {
+    if (!player || !player.mesh) return;
+    
+    // updateCameraで計算した「カメラとの距離」を見て、
+    // 本当に透明にする必要がある時だけ opacity を適用する
+    // ※ player.userData.isNear などのフラグをupdateCameraで作っておくと便利です
+    
+    player.mesh.traverse(child => {
+        if (child.isMesh) {
+            child.material.transparent = (opacity < 1.0);
+            child.material.opacity = opacity;
+        }
+    });
+}
+function handleOnlineMovement(p, u, d, l, r) {
+
+    let currentMS = p.moveSpeed;
+
+    let currentTS = p.turnSpeed;
+
+    if (p.isLimitBreaking) {
+
+        currentMS *= (1.3 / 1.1);
+
+        currentTS *= (1.3 / 1.1);
+
+    }
+
+    if (keys[u]) p.mesh.translateZ(currentMS);
+
+    if (keys[d]) p.mesh.translateZ(-currentMS * p.backSpeedMult);
+
+    if (keys[l]) p.mesh.rotation.y += currentTS;
+
+    if (keys[r]) p.mesh.rotation.y -= currentTS;
+
+}
+function animate() {
+    requestAnimationFrame(animate);
+    frameCount++;
+
+    if (gameState === 'CUSTOM') {
+        cTank.rotation.y += 0.01;
+        cRenderer.render(cScene, cCam);
+    } 
+    else if (gameState === 'BATTLE') {
+        if (!isPaused) {
+            if (isCPUMode) {
+                updateCPU();
+            }
+            if (window.TankRecoil) {
+                window.TankRecoil.update(p1, p2);
+            }
+
+            [p1, p2].forEach(p => {
+                if (!p.isAlive) { p.shield.visible = false; return; }
+                p.shield.visible = (((p === p1) ? p2Score : p1Score) === winTarget - 1 && p.armorCount > 0);
+                if (p.shield.visible) {
+                    p.shield.position.copy(p.mesh.position);
+                    p.shield.position.y = 1.2;
+                    p.shield.rotation.y += 0.05;
+                }
+
+                let ms = p.moveSpeed;
+                const jk = (p.id === 'p1') ? keys['ShiftLeft'] : keys['Slash'];
+                if (p.actionType === 'Jet') {
+                    if (jk && p.actionCool < p.actionMax) { ms *= 2.5; p.actionCool += 1; }
+                    else if (p.actionCool > 0) p.actionCool -= 0.5;
+                } else if (p.actionCool > 0) p.actionCool--;
+
+                updateUI();
+
+                // --- 操作の分岐 ---
+                if (isOnlineMode) {
+                    if (window.isHost) {
+                        if (p.id === 'p1') {
+                            handleOnlineMovement(p, 'KeyW', 'KeyS', 'KeyA', 'KeyD');
+                            if (typeof window.sendMyTransform === 'function') window.sendMyTransform();
+                        }
+                    } else {
+                        if (p.id === 'p2') {
+                            handleOnlineMovement(p, 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight');
+                            if (typeof window.sendMyTransform === 'function') window.sendMyTransform();
+                        }
+                    }
+                } else {
+                    if (p.id === 'p2' && isCPUMode) {
+                        // CPU
+                    } else {
+                        let u, d, l, r;
+                        if (p.id === 'p1') {
+                            if (isCPUMode) {
+                                u = configKeysP1.up; d = configKeysP1.down;
+                                l = configKeysP1.left; r = configKeysP1.right;
+                            } else {
+                                u = 'KeyW'; d = 'KeyS'; l = 'KeyA'; r = 'KeyD';
+                            }
+                        } else {
+                            u = 'ArrowUp'; d = 'ArrowDown'; l = 'ArrowLeft'; r = 'ArrowRight';
+                        }
+                        let currentMS = p.moveSpeed;
+                        let currentTS = p.turnSpeed;
+                        if (p.isLimitBreaking) {
+                            currentMS *= (1.3 / 1.1);
+                            currentTS *= (1.3 / 1.1);
+                        }
+                        if (keys[u]) p.mesh.translateZ(currentMS);
+                        if (keys[d]) p.mesh.translateZ(-currentMS * p.backSpeedMult);
+                        if (keys[l]) p.mesh.rotation.y += currentTS;
+                        if (keys[r]) p.mesh.rotation.y -= currentTS;
+                    }
+                }
+                resolveCollision(p);
+
+                // 地雷の更新
+                for (let i = mines.length - 1; i >= 0; i--) {
+                    const m = mines[i];
+                    m.userData.time = (m.userData.time || 0) + 0.01;
+                    const pulse = Math.abs(Math.sin(m.userData.time));
+                    if (pulse > 0.99) {
+                        m.material.emissiveIntensity = pulse * 2;
+                        m.material.opacity = 0.8;
+                    } else {
+                        m.material.emissiveIntensity = 0;
+                        m.material.opacity = 0.3;
+                    }
+                    if (m.userData.owner !== p && p.mesh.position.distanceTo(m.position) < 1.5) {
+                        playerHit(p, m.userData.owner);
+                        scene.remove(m);
+                        mines.splice(i, 1);
+                    }
+                }
+            });
+
+            // 弾丸の更新
+            for (let i = bullets.length - 1; i >= 0; i--) {
+                const b = bullets[i];
+                const lp = b.position.clone();
+                b.position.add(b.userData.vel);
+                if (b.userData.isMortar) {
+                    b.position.y += b.userData.verticalVel;
+                    b.userData.verticalVel -= b.userData.gravity;
+                    if (b.position.y < 0) { scene.remove(b); bullets.splice(i, 1); continue; }
+                }
+                b.userData.life--;
+                let hw = false;
+                if (b.position.y < 4) {
+                    for (let w of [...walls, ...tempWalls]) {
+                        if (w.userData.isLowWall && b.position.y > 1.0) continue;
+                        if (w.userData.box.containsPoint(b.position)) {
+                            if (b.userData.bounceCount > 0) {
+                                const box = w.userData.box;
+                                if (lp.x < box.min.x || lp.x > box.max.x) b.userData.vel.x *= -1;
+                                if (lp.z < box.min.z || lp.z > box.max.z) b.userData.vel.z *= -1;
+                                b.position.copy(lp);
+                                b.userData.bounceCount--;
+                            } else hw = true;
+                            break;
+                        }
+                    }
+                }
+                let hp = false;
+                [p1, p2].forEach(t => {
+                    if (t.isAlive && !t.isInvincible && b.userData.owner !== t) {
+                        const dist = b.position.distanceTo(t.mesh.position);
+                        if (dist < (1.5 + b.userData.radius)) {
+                            if (!b.userData.isMortar || b.position.y < 2.5) hp = true;
+                        }
+                    }
+                });
+                let hd = false;
+                for (let j = decoys.length - 1; j >= 0; j--) {
+                    const d = decoys[j];
+                    if (b.userData.owner !== d.userData.owner && b.position.distanceTo(d.position) < 2.0) {
+                        scene.remove(d); decoys.splice(j, 1); hd = true; break;
+                    }
+                }
+                if (b.userData.isSmokePod) {
+                    if (hw || hp || hd || b.userData.life <= 0) {
+                        createSmokeScreen(b.position, b.userData.owner);
+                        scene.remove(b); bullets.splice(i, 1);
+                    }
+                    continue;
+                }
+                if (hp) {
+                    playerHit((b.userData.owner === p1) ? p2 : p1, b.userData.owner);
+                    scene.remove(b); bullets.splice(i, 1);
+                } else if (hd || hw || b.userData.life <= 0) {
+                    scene.remove(b); bullets.splice(i, 1);
+                }
+            }
+
+            // パーティクル更新
+            [smokeParticles, explosionParticles].forEach(list => {
+                for (let i = list.length - 1; i >= 0; i--) {
+                    const s = list[i];
+                    s.userData.life--;
+                    if (list === explosionParticles) {
+                        s.position.add(s.userData.vel);
+                        s.userData.vel.y -= s.userData.gravity;
+                        s.rotation.x += 0.1; s.rotation.z += 0.1;
+                    }
+                    if (s.userData.life < 60) {
+                        s.scale.multiplyScalar(0.95);
+                        if (s.material.opacity) s.material.opacity *= 0.9;
+                    }
+                    if (s.userData.life <= 0) {
+                        scene.remove(s);
+                        if (s.material.dispose) s.material.dispose();
+                        list.splice(i, 1);
+                    }
+                }
+            });
+        } // end isPaused
+
+        // --- 4. レンダリング処理 ---
+        const w = window.innerWidth, h = window.innerHeight;
+        renderer.clear();
+        renderer.setScissorTest(true);
+
+        if (isOnlineMode || isCPUMode || window.currentChallenge) {
+            const viewportW = w / 2;
+            const offsetX = (w - viewportW) / 2;
+            renderer.setScissor(offsetX, 0, viewportW, h);
+            renderer.setViewport(offsetX, 0, viewportW, h);
+
+            const me = (isOnlineMode && !window.isHost) ? p2 : p1;
+            const myId = (isOnlineMode && !window.isHost) ? 2 : 1;
+
+            smokeParticles.forEach(s => {
+                if (s.userData.isDome) {
+                    const isOwner = (s.userData.ownerId === myId);
+                    s.material.wireframe = isOwner;
+                    s.material.opacity = isOwner ? 0.15 : 1.0;
+                }
+            });
+
+            setTankOpacity(me, 0.3);
+            setTankOpacity((me === p1) ? p2 : p1, 1.0);
+
+            updateCamera(cam1, me);
+            renderer.render(scene, cam1);
+        } else {
+            // 【対人戦モード】左右分割
+            renderer.setScissor(0, 0, w / 2, h);
+            renderer.setViewport(0, 0, w / 2, h);
+            smokeParticles.forEach(s => {
+                if (s.userData.isDome) {
+                    const isOwner = (s.userData.ownerId === 1);
+                    s.material.wireframe = isOwner;
+                    s.material.opacity = isOwner ? 0.15 : 1.0;
+                }
+            });
+            setTankOpacity(p1, 0.3); setTankOpacity(p2, 1.0);
+            updateCamera(cam1, p1);
+            renderer.render(scene, cam1);
+
+            renderer.setScissor(w / 2, 0, w / 2, h);
+            renderer.setViewport(w / 2, 0, w / 2, h);
+            smokeParticles.forEach(s => {
+                if (s.userData.isDome) {
+                    const isOwner = (s.userData.ownerId === 2);
+                    s.material.wireframe = isOwner;
+                    s.material.opacity = isOwner ? 0.15 : 1.0;
+                }
+            });
+            setTankOpacity(p2, 0.3); setTankOpacity(p1, 1.0);
+            updateCamera(cam2, p2);
+            renderer.render(scene, cam2);
+        }
+    } // end BATTLE
+} // end animate
+        animate();
+    </script>
+    <script src="input_config.js"></script>
+    <script src="tutorial.js"></script>
+    <script src="stage_data.js"></script>
+    <script src="recoil.js"></script>
+</body>
+</html>
